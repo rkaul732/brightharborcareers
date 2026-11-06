@@ -84,8 +84,8 @@ svg {
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 18px;
   align-items: center;
-  min-height: 72px;
-  padding: 12px 26px;
+  min-height: 96px;
+  padding: 6px 26px;
   border-bottom: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(14px);
@@ -127,9 +127,9 @@ svg {
 }
 
 .brand img {
-  width: auto;
-  height: 52px;
-  max-width: 126px;
+  width: clamp(168px, 16vw, 210px);
+  height: auto;
+  max-width: none;
   object-fit: contain;
 }
 
@@ -145,13 +145,13 @@ svg {
 }
 
 .brand strong {
-  font-size: 14px;
+  font-size: 16px;
   line-height: 1.2;
 }
 
 .brand small {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -274,8 +274,8 @@ main {
 
 .app-shell:has(#landingView.is-active) .topbar {
   grid-template-columns: 1fr;
-  min-height: 84px;
-  padding: 9px clamp(16px, 3vw, 40px);
+  min-height: 104px;
+  padding: 6px clamp(16px, 3vw, 40px);
 }
 
 .app-shell:has(#landingView.is-active) .topbar::after,
@@ -3287,6 +3287,35 @@ td strong {
   }
 }
 
+@media (min-width: 821px) and (max-width: 1100px) {
+  .topbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .app-shell.is-hr-session .topbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .topbar .brand {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .topbar .public-tabs {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .topbar-actions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .app-shell:has(#landingView.is-active) .topbar {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 820px) {
   .topbar {
     position: static;
@@ -3457,6 +3486,14 @@ td strong {
 @media (max-width: 540px) {
   .brand {
     align-items: flex-start;
+  }
+
+  .brand img {
+    width: min(56vw, 188px);
+  }
+
+  .brand-product {
+    align-self: center;
   }
 
   .hr-header-menu {
