@@ -103,6 +103,7 @@
         </nav>
 
         <div class="topbar-actions">
+          <button class="applicant-account-link" type="button" id="applicantAccountButton">Applicant account</button>
           <div class="connection" id="connectionStatus">
             <span class="status-dot"></span>
             <span>Demo data</span>
@@ -172,6 +173,10 @@
 
         <section class="view" id="applicantView" aria-labelledby="applicantHeading">
           <div class="job-board-layout">
+            <div class="applicant-account-bar">
+              <p id="applicantAccountStatus">Create an applicant account to save your details and apply.</p>
+              <button class="secondary-action small" type="button" id="jobBoardAccountButton">Sign in or create account</button>
+            </div>
             <section class="job-board-hero" id="jobBoardHero">
               <div class="job-board-hero-content">
                 <p class="eyebrow" id="jobBoardEyebrow">Bright Harbor Careers</p>
@@ -261,9 +266,15 @@
                     <span>Phone</span>
                     <input name="phone" type="tel" autocomplete="tel">
                   </label>
-                  <label class="field" id="resumeApplicationField">
-                    <span>Resume URL</span>
-                    <input name="resume_url" type="url" placeholder="https://">
+                  <div class="field" id="resumeApplicationField">
+                    <span>Resume from your profile</span>
+                    <p id="applicationResumeName">No resume uploaded yet.</p>
+                    <input name="resume_url" type="hidden">
+                    <button class="text-link" type="button" id="updateApplicationResume">Update your profile</button>
+                  </div>
+                  <label class="field">
+                    <span>General area</span>
+                    <input name="geographical_area" readonly>
                   </label>
                   <label class="field wide" id="summaryApplicationField">
                     <span>Candidate summary</span>
@@ -285,6 +296,66 @@
                 <p class="form-message" id="applicationMessage" role="status"></p>
               </form>
             </section>
+          </div>
+        </section>
+
+        <section class="view" id="accountView" aria-labelledby="accountHeading">
+          <div class="applicant-account-layout">
+            <header class="applicant-account-heading">
+              <p class="eyebrow">Applicant account</p>
+              <h1 id="accountHeading">Your Bright Harbor profile</h1>
+              <p>Save your contact details and resume once, then use them whenever you apply.</p>
+            </header>
+
+            <div id="applicantSignedOut">
+              <div class="account-mode-tabs" role="group" aria-label="Applicant account action">
+                <button type="button" id="showApplicantSignIn" class="is-active">Sign in</button>
+                <button type="button" id="showApplicantSignUp">Create account</button>
+              </div>
+              <form class="applicant-account-card" id="applicantSignInForm">
+                <h2>Welcome back</h2>
+                <label class="field"><span>Email</span><input name="email" type="email" required autocomplete="email"></label>
+                <label class="field"><span>Password</span><input name="password" type="password" required autocomplete="current-password"></label>
+                <button class="primary-action" type="submit">Sign in</button>
+                <p class="form-message" id="applicantSignInMessage" role="status"></p>
+              </form>
+              <form class="applicant-account-card" id="applicantSignUpForm" hidden>
+                <h2>Create your account</h2>
+                <div class="form-grid">
+                  <label class="field"><span>First name</span><input name="first_name" required autocomplete="given-name"></label>
+                  <label class="field"><span>Last name</span><input name="last_name" required autocomplete="family-name"></label>
+                  <label class="field"><span>Email</span><input name="email" type="email" required autocomplete="email"></label>
+                  <label class="field"><span>Phone number</span><input name="phone" type="tel" required autocomplete="tel"></label>
+                  <label class="field wide"><span>General area</span><input name="geographical_area" required placeholder="Town, county, state, or region"></label>
+                  <label class="field wide"><span>Password</span><input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+                </div>
+                <p class="account-help">After confirming your email, sign in to upload your resume and complete your profile.</p>
+                <button class="primary-action" type="submit">Create account</button>
+                <p class="form-message" id="applicantSignUpMessage" role="status"></p>
+              </form>
+            </div>
+
+            <div id="applicantSignedIn" hidden>
+              <div class="applicant-account-session">
+                <strong id="applicantSignedInEmail"></strong>
+                <button class="text-link" type="button" id="applicantSignOut">Sign out</button>
+              </div>
+              <form class="applicant-account-card" id="applicantProfileForm">
+                <h2>Profile information</h2>
+                <div class="form-grid">
+                  <label class="field"><span>First name</span><input name="first_name" required autocomplete="given-name"></label>
+                  <label class="field"><span>Last name</span><input name="last_name" required autocomplete="family-name"></label>
+                  <label class="field"><span>Email</span><input name="email" type="email" readonly></label>
+                  <label class="field"><span>Phone number</span><input name="phone" type="tel" required autocomplete="tel"></label>
+                  <label class="field wide"><span>General area</span><input name="geographical_area" required placeholder="Town, county, state, or region"></label>
+                  <label class="field wide"><span>Resume (PNG, JPEG, DOC, DOCX, or PDF; up to 10 MB)</span><input name="resume" type="file" accept=".png,.jpg,.jpeg,.doc,.docx,.pdf,image/png,image/jpeg,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label>
+                </div>
+                <p class="account-help" id="applicantResumeStatus">No resume uploaded yet.</p>
+                <button class="primary-action" type="submit">Save profile</button>
+                <p class="form-message" id="applicantProfileMessage" role="status"></p>
+              </form>
+              <button class="secondary-action" type="button" id="returnToApplication" hidden>Return to your application</button>
+            </div>
           </div>
         </section>
 

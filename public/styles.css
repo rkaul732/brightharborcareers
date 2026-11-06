@@ -3528,6 +3528,169 @@ button,
   font-weight: 400 !important;
 }
 
+.applicant-account-link {
+  min-height: 36px;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.applicant-account-link:hover {
+  border-color: var(--harbor);
+  background: var(--subtle);
+}
+
+.app-shell.is-hr-session .applicant-account-link {
+  display: none;
+}
+
+.applicant-account-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.applicant-account-bar p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.applicant-account-layout {
+  display: grid;
+  gap: 22px;
+  width: min(100%, 760px);
+  margin: 0 auto;
+}
+
+.applicant-account-heading {
+  padding: clamp(28px, 5vw, 52px);
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at 95% 0, rgba(75, 160, 216, 0.2), transparent 18rem),
+    var(--harbor-dark);
+  color: #fff;
+}
+
+.applicant-account-heading .eyebrow {
+  color: var(--gold);
+}
+
+.applicant-account-heading h1 {
+  margin: 10px 0 0;
+  color: #fff;
+  font-size: clamp(30px, 4vw, 42px);
+}
+
+.applicant-account-heading p:last-child {
+  max-width: 56ch;
+  margin: 14px 0 0;
+  color: rgba(255, 255, 255, 0.76);
+  line-height: 1.6;
+}
+
+.account-mode-tabs {
+  display: flex;
+  gap: 5px;
+  width: fit-content;
+  margin-bottom: 14px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--subtle);
+}
+
+.account-mode-tabs button {
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--blue);
+}
+
+.account-mode-tabs button.is-active {
+  background: var(--harbor-dark);
+  color: #fff;
+}
+
+.applicant-account-card {
+  display: grid;
+  gap: 18px;
+  padding: clamp(24px, 4vw, 36px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+
+.applicant-account-card h2 {
+  margin: 0;
+  font-size: 25px;
+}
+
+.applicant-account-card .primary-action {
+  width: fit-content;
+  min-width: 145px;
+}
+
+.applicant-account-card .text-link {
+  width: fit-content;
+}
+
+.account-help,
+#applicationResumeName {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.applicant-account-session {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  color: var(--blue);
+  font-size: 13px;
+}
+
+#returnToApplication {
+  margin-top: 16px;
+}
+
+#applicationForm input[readonly] {
+  background: #f4f8fb;
+}
+
+@media (max-width: 640px) {
+  .applicant-account-bar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .applicant-account-bar .secondary-action {
+    width: fit-content;
+  }
+
+  .applicant-account-session {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
 .brand-product strong,
 #landingView h1,
 #landingView h2,

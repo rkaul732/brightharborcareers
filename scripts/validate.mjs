@@ -25,7 +25,8 @@ const requiredFiles = [
   "supabase/migrations/20260731140000_job_status_options.sql",
   "supabase/migrations/20260731150000_communication_template_type.sql",
   "supabase/migrations/20260803120000_onboarding.sql",
-  "supabase/migrations/20260804120000_workflow_department_access.sql"
+  "supabase/migrations/20260804120000_workflow_department_access.sql",
+  "supabase/migrations/20261106120000_applicant_accounts.sql"
 ];
 
 const root = process.cwd();
@@ -37,6 +38,7 @@ for (const file of requiredFiles) {
 const html = await readFile(path.join(root, "public/index.html"), "utf8");
 const app = await readFile(path.join(root, "public/app.js"), "utf8");
 const css = await readFile(path.join(root, "public/styles.css"), "utf8");
+const applicantMigration = await readFile(path.join(root, "supabase/migrations/20261106120000_applicant_accounts.sql"), "utf8");
 const automationFunction = await readFile(
   path.join(root, "netlify/functions/run-communication-automations.mjs"),
   "utf8"
@@ -99,6 +101,9 @@ const checks = [
   [html.includes("jobBoardHero") && html.includes("filtersToggle"), "Job board hero and filters"],
   [html.includes("departmentCards") && app.includes("departmentOpeningCounts"), "Applicant department cards"],
   [html.includes("showApplicationButton") && app.includes("data-apply-job"), "Job detail apply flow"],
+  [html.includes('id="applicantSignUpForm"') && html.includes('id="applicantProfileForm"'), "Applicant account forms"],
+  [app.includes("handleApplicantSignUp") && app.includes("uploadApplicantResume"), "Applicant sign-up and resume upload"],
+  [applicantMigration.includes("applicant-resumes") && applicantMigration.includes("Signed-in applicants apply to published jobs"), "Private resumes and signed-in applications"],
   [html.includes('data-profile-destination="settings"') && html.includes("departmentsSettingsButton"), "HR settings menu"],
   [html.includes("departmentForm") && app.includes("handleDepartmentSubmit"), "Department management form"],
   [html.includes("jobDepartmentSelect") && html.includes("jobSubdepartmentSelect"), "Job department selectors"],

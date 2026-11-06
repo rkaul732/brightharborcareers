@@ -114,6 +114,7 @@ const onboardingDocumentTypes = [
 ];
 
 const onboardingStorageBucket = "onboarding-documents";
+const applicantResumeBucket = "applicant-resumes";
 
 const jobStatusOptions = ["published", "draft", "internal", "confidential"];
 
@@ -700,6 +701,10 @@ const state = {
   },
   jobCreateOpen: false,
   session: readInitialSession(),
+  applicantSession: readInitialApplicantSession(),
+  applicantProfile: null,
+  applicantAccountMode: "signin",
+  pendingApplicationJobId: "",
   profile: initialProfile,
   boardSettings: readLocalBoardSettings(),
   departments: readLocalDepartments(),
@@ -1888,7 +1893,7 @@ async function loadSupabaseData() {
     if (state.session?.accessToken) {
       const applications = await supabaseSelect(
         "applications",
-        "select=id,job_id,full_name,email,phone,resume_url,cover_note,application_answers,status,score,source,applied_at&order=applied_at.desc",
+        "select=id,job_id,applicant_id,full_name,email,phone,geographical_area,resume_url,resume_file_name,cover_note,application_answers,status,score,source,applied_at&order=applied_at.desc",
         true
       );
       if (Array.isArray(applications)) {
@@ -2121,6 +2126,7 @@ async function loadOnboardingData() {
 }
 
 function readInitialSession() {
+  if (new URLSearchParams(location.search).get("auth") === "applicant") return null;
   const hashParams = new URLSearchParams(location.hash.startsWith("#") ? location.hash.slice(1) : "");
   const accessToken = hashParams.get("access_token");
   const refreshToken = hashParams.get("refresh_token");
@@ -2142,6 +2148,33 @@ function readInitialSession() {
   } catch (error) {
     return null;
   }
+}
+
+function readInitialApplicantSession() {
+  const isApplicantCallback = new URLSearchParams(location.search).get("auth") === "applicant";
+  const hashParams = new URLSearchParams(location.hash.startsWith("#") ? location.hash.slice(1) : "");
+  if (isApplicantCallback && hashParams.get("access_token")) {
+    const session = {
+      accessToken: hashParams.get("access_token"),
+      refreshToken: hashParams.get("refresh_token") || "",
+      userId: "",
+      email: ""
+    };
+    sessionStorage.setItem("bhc-applicant-session", JSON.stringify(session));
+    history.replaceState(null, "", `${location.pathname}#account`);
+    return session;
+  }
+  try {
+    return JSON.parse(sessionStorage.getItem("bhc-applicant-session") || "null");
+  } catch (error) {
+    return null;
+  }
+}
+
+function saveApplicantSession(session) {
+  state.applicantSession = session;
+  if (session) sessionStorage.setItem("bhc-applicant-session", JSON.stringify(session));
+  else sessionStorage.removeItem("bhc-applicant-session");
 }
 
 function saveSession(session) {
@@ -2175,6 +2208,319 @@ async function refreshCurrentUser() {
   saveLocalProfile(state.profile);
 }
 
+function applicantAuthAvailable() {
+  return hasSupabase && location.protocol !== "file:";
+}
+
+function applicantHeaders(contentType = "application/json") {
+  return {
+    apikey: env.supabaseAnonKey,
+    Authorization: `Bearer ${state.applicantSession?.accessToken || env.supabaseAnonKey}`,
+    ...(contentType ? { "Content-Type": contentType } : {})
+  };
+}
+
+function normalizeApplicantProfile(profile = {}) {
+  const fullName = String(profile.full_name || "").trim();
+  const nameParts = fullName ? candidateNameParts(fullName) : { first: "", last: "" };
+  return {
+    first_name: String(profile.first_name || nameParts.first || "").trim(),
+    last_name: String(profile.last_name || nameParts.last || "").trim(),
+    email: String(profile.email || state.applicantSession?.email || "").trim(),
+    phone: String(profile.phone || "").trim(),
+    geographical_area: String(profile.geographical_area || "").trim(),
+    resume_path: String(profile.resume_path || "").trim(),
+    resume_file_name: String(profile.resume_file_name || "").trim(),
+    resume_mime_type: String(profile.resume_mime_type || "").trim(),
+    role: String(profile.role || "")
+  };
+}
+
+function applicantFullName() {
+  const profile = state.applicantProfile || {};
+  return [profile.first_name, profile.last_name].filter(Boolean).join(" ").trim();
+}
+
+function applicantProfileComplete() {
+  const profile = state.applicantProfile;
+  return Boolean(profile?.first_name && profile?.last_name && profile?.email && profile?.phone && profile?.geographical_area);
+}
+
+function renderApplicantAccount() {
+  const signedIn = Boolean(state.applicantSession?.accessToken && state.applicantProfile?.role === "applicant");
+  $("#applicantSignedOut").hidden = signedIn;
+  $("#applicantSignedIn").hidden = !signedIn;
+  $("#applicantSignInForm").hidden = state.applicantAccountMode !== "signin";
+  $("#applicantSignUpForm").hidden = state.applicantAccountMode !== "signup";
+  $("#showApplicantSignIn").classList.toggle("is-active", state.applicantAccountMode === "signin");
+  $("#showApplicantSignUp").classList.toggle("is-active", state.applicantAccountMode === "signup");
+  $("#applicantAccountButton").textContent = signedIn ? "My applicant profile" : "Applicant account";
+  $("#jobBoardAccountButton").textContent = signedIn ? "Edit my profile" : "Sign in or create account";
+  $("#applicantAccountStatus").textContent = signedIn
+    ? `Signed in as ${state.applicantProfile.email}. Your profile details will be used when you apply.`
+    : "Create an applicant account to save your details and apply.";
+  $("#returnToApplication").hidden = !state.pendingApplicationJobId;
+  if (!signedIn) return;
+
+  const profile = state.applicantProfile;
+  const form = $("#applicantProfileForm");
+  form.elements.first_name.value = profile.first_name;
+  form.elements.last_name.value = profile.last_name;
+  form.elements.email.value = profile.email;
+  form.elements.phone.value = profile.phone;
+  form.elements.geographical_area.value = profile.geographical_area;
+  $("#applicantSignedInEmail").textContent = profile.email;
+  $("#applicantResumeStatus").textContent = profile.resume_path
+    ? `Saved resume: ${profile.resume_file_name || "Uploaded resume"}`
+    : "No resume uploaded yet. Add a PNG, JPEG, DOC, DOCX, or PDF before applying to a job that requires one.";
+}
+
+function showApplicantAccount(mode = "signin") {
+  state.applicantAccountMode = mode;
+  renderApplicantAccount();
+  showView("account");
+  $(state.applicantSession?.accessToken ? "#applicantProfileForm input[name='first_name']" : "#applicantSignInForm input[name='email']")?.focus();
+}
+
+async function loadApplicantProfile() {
+  if (!state.applicantSession?.accessToken || !state.applicantSession?.userId) return;
+  const query = `select=first_name,last_name,full_name,email,phone,geographical_area,resume_path,resume_file_name,resume_mime_type,role&id=eq.${encodeURIComponent(state.applicantSession.userId)}&limit=1`;
+  const response = await fetch(`${env.supabaseUrl}/rest/v1/profiles?${query}`, {
+    headers: applicantHeaders("")
+  });
+  if (!response.ok) throw new Error("Applicant profile could not be loaded. Run the applicant accounts migration in Supabase.");
+  const [profile] = await response.json();
+  if (!profile) throw new Error("Applicant profile was not found.");
+  if (profile.role !== "applicant") throw new Error("Use Hiring Team sign in for this account.");
+  state.applicantProfile = normalizeApplicantProfile(profile);
+  renderApplicantAccount();
+  renderApplicantPortal();
+}
+
+async function refreshApplicantUser() {
+  if (!applicantAuthAvailable() || !state.applicantSession?.accessToken) return;
+  const response = await fetch(`${env.supabaseUrl}/auth/v1/user`, {
+    headers: applicantHeaders("")
+  });
+  if (!response.ok) {
+    saveApplicantSession(null);
+    state.applicantProfile = null;
+    return;
+  }
+  const user = await response.json();
+  saveApplicantSession({
+    ...state.applicantSession,
+    userId: user.id || state.applicantSession.userId || "",
+    email: user.email || state.applicantSession.email || ""
+  });
+  try {
+    await loadApplicantProfile();
+    saveSession(null);
+    renderAuthPanel();
+  } catch (error) {
+    saveApplicantSession(null);
+    state.applicantProfile = null;
+    showMessage("#applicantSignInMessage", error.message);
+  }
+}
+
+async function handleApplicantSignIn(event) {
+  event.preventDefault();
+  if (!applicantAuthAvailable()) {
+    showMessage("#applicantSignInMessage", "Open the site through its local server or deployed URL with Supabase configured.");
+    return;
+  }
+  const form = event.currentTarget;
+  const email = String(form.elements.email.value || "").trim().toLowerCase();
+  const password = String(form.elements.password.value || "");
+  const button = form.querySelector("button[type='submit']");
+  button.disabled = true;
+  try {
+    const response = await fetchWithTimeout(`${env.supabaseUrl}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: { apikey: env.supabaseAnonKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error_description || result.msg || result.message || "Sign in failed.");
+    saveSession(null);
+    renderAuthPanel();
+    saveApplicantSession({
+      accessToken: result.access_token,
+      refreshToken: result.refresh_token || "",
+      userId: result.user?.id || "",
+      email: result.user?.email || email
+    });
+    await loadApplicantProfile();
+    form.reset();
+    if (state.pendingApplicationJobId && applicantProfileComplete()) returnToPendingApplication();
+  } catch (error) {
+    saveApplicantSession(null);
+    state.applicantProfile = null;
+    showMessage("#applicantSignInMessage", error.message || "Sign in failed.");
+  } finally {
+    button.disabled = false;
+    renderApplicantAccount();
+  }
+}
+
+async function handleApplicantSignUp(event) {
+  event.preventDefault();
+  if (!applicantAuthAvailable()) {
+    showMessage("#applicantSignUpMessage", "Open the site through its local server or deployed URL with Supabase configured.");
+    return;
+  }
+  const form = event.currentTarget;
+  const data = Object.fromEntries(new FormData(form));
+  const email = String(data.email || "").trim().toLowerCase();
+  const firstName = String(data.first_name || "").trim();
+  const lastName = String(data.last_name || "").trim();
+  const button = form.querySelector("button[type='submit']");
+  button.disabled = true;
+  try {
+    const redirectTo = `${location.origin}${location.pathname}?auth=applicant`;
+    const response = await fetchWithTimeout(`${env.supabaseUrl}/auth/v1/signup?redirect_to=${encodeURIComponent(redirectTo)}`, {
+      method: "POST",
+      headers: { apikey: env.supabaseAnonKey, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email,
+        password: String(data.password || ""),
+        data: {
+          first_name: firstName,
+          last_name: lastName,
+          full_name: `${firstName} ${lastName}`,
+          phone: String(data.phone || "").trim(),
+          geographical_area: String(data.geographical_area || "").trim()
+        }
+      })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error_description || result.msg || result.message || "Account could not be created.");
+    form.reset();
+    if (result.access_token) {
+      saveSession(null);
+      renderAuthPanel();
+      saveApplicantSession({
+        accessToken: result.access_token,
+        refreshToken: result.refresh_token || "",
+        userId: result.user?.id || "",
+        email: result.user?.email || email
+      });
+      await loadApplicantProfile();
+      showMessage("#applicantProfileMessage", "Account created. Upload your resume to complete your profile.");
+    } else {
+      showMessage("#applicantSignUpMessage", "Check your email to confirm your account. Then sign in and upload your resume.");
+    }
+  } catch (error) {
+    saveApplicantSession(null);
+    state.applicantProfile = null;
+    showMessage("#applicantSignUpMessage", error.message || "Account could not be created.");
+  } finally {
+    button.disabled = false;
+    renderApplicantAccount();
+  }
+}
+
+const applicantResumeTypes = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  pdf: "application/pdf"
+};
+
+async function uploadApplicantResume(file) {
+  const extension = String(file.name || "").split(".").pop().toLowerCase();
+  const mimeType = applicantResumeTypes[extension];
+  if (!mimeType || (file.type && file.type !== mimeType && file.type !== "application/octet-stream")) {
+    throw new Error("Choose a PNG, JPEG, DOC, DOCX, or PDF resume.");
+  }
+  if (file.size > 10485760) throw new Error("Resume files must be 10 MB or smaller.");
+  if (!file.size) throw new Error("Choose a non-empty resume file.");
+  const path = `${state.applicantSession.userId}/${crypto.randomUUID()}.${extension}`;
+  const response = await fetch(storageObjectUrl(applicantResumeBucket, path), {
+    method: "POST",
+    headers: applicantHeaders(mimeType),
+    body: file
+  });
+  if (!response.ok) throw new Error("Resume upload failed. Check the private resume bucket and its policies.");
+  return { path, fileName: file.name, mimeType };
+}
+
+async function handleApplicantProfileSave(event) {
+  event.preventDefault();
+  if (!state.applicantSession?.userId || !state.applicantProfile) return;
+  const form = event.currentTarget;
+  const firstName = form.elements.first_name.value.trim();
+  const lastName = form.elements.last_name.value.trim();
+  const payload = {
+    first_name: firstName,
+    last_name: lastName,
+    full_name: `${firstName} ${lastName}`,
+    phone: form.elements.phone.value.trim(),
+    geographical_area: form.elements.geographical_area.value.trim()
+  };
+  const button = form.querySelector("button[type='submit']");
+  button.disabled = true;
+  try {
+    const file = form.elements.resume.files?.[0];
+    if (file) {
+      const uploaded = await uploadApplicantResume(file);
+      payload.resume_path = uploaded.path;
+      payload.resume_file_name = uploaded.fileName;
+      payload.resume_mime_type = uploaded.mimeType;
+    }
+    const response = await fetch(`${env.supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(state.applicantSession.userId)}`, {
+      method: "PATCH",
+      headers: { ...applicantHeaders(), Prefer: "return=representation" },
+      body: JSON.stringify(payload)
+    });
+    if (!response.ok) throw new Error("Profile could not be saved. Run the applicant accounts migration in Supabase.");
+    const [profile] = await response.json();
+    if (!profile) throw new Error("Profile could not be saved. Please sign in again.");
+    state.applicantProfile = normalizeApplicantProfile(profile);
+    form.elements.resume.value = "";
+    renderApplicantAccount();
+    renderApplicantPortal();
+    showMessage("#applicantProfileMessage", "Profile saved.");
+  } catch (error) {
+    showMessage("#applicantProfileMessage", error.message || "Profile could not be saved.");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function handleApplicantSignOut() {
+  if (state.applicantSession?.accessToken && applicantAuthAvailable()) {
+    await fetch(`${env.supabaseUrl}/auth/v1/logout`, { method: "POST", headers: applicantHeaders("") }).catch(() => null);
+  }
+  saveApplicantSession(null);
+  state.applicantProfile = null;
+  state.pendingApplicationJobId = "";
+  state.applicantAccountMode = "signin";
+  renderApplicantAccount();
+  renderApplicantPortal();
+  showView("applicant");
+}
+
+function returnToPendingApplication() {
+  const job = state.jobs.find((item) => item.id === state.pendingApplicationJobId);
+  if (!job || !state.applicantSession?.accessToken || !applicantProfileComplete()) return;
+  const resumeRequirement = requirementForJob(job, "resume_requirement", "require_resume", "mandatory");
+  if (isMandatoryRequirement(resumeRequirement) && !state.applicantProfile.resume_path) {
+    showMessage("#applicantProfileMessage", "Upload your resume to continue this application.");
+    return;
+  }
+  state.selectedJobId = job.id;
+  state.jobDetailOpen = true;
+  state.applicationOpen = true;
+  state.pendingApplicationJobId = "";
+  showView("applicant");
+  renderApplicantPortal();
+  $("#applicationPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 function setConnection(isLive, label) {
   const status = $("#connectionStatus");
   status.classList.toggle("is-live", isLive);
@@ -2198,7 +2544,7 @@ function showView(view, updateHash = true) {
 function renderWorkspaceTabs(activeView = state.currentView) {
   $$(".tab").forEach((tab) => {
     const tabView = tab.dataset.view;
-    let isActive = tabView === activeView;
+    let isActive = tabView === activeView || (tabView === "applicant" && activeView === "account");
     if (tabView === "hr") {
       isActive =
         activeView === "login" ||
@@ -2338,6 +2684,26 @@ function renderApplicantPortal() {
   $("#jobDetailPage").hidden = !state.jobDetailOpen || !selectedJob;
   $("#applicationPanel").hidden = !state.applicationOpen || !selectedJob;
   renderApplicationRequirements(selectedJob);
+  prefillApplicationFromProfile();
+}
+
+function prefillApplicationFromProfile() {
+  const form = $("#applicationForm");
+  if (!form) return;
+  const profile = state.applicantProfile;
+  form.elements.full_name.value = profile ? applicantFullName() : "";
+  form.elements.email.value = profile?.email || "";
+  form.elements.phone.value = profile?.phone || "";
+  form.elements.geographical_area.value = profile?.geographical_area || "";
+  form.elements.resume_url.value = profile?.resume_path && !$("#resumeApplicationField").hidden
+    ? `${applicantResumeBucket}/${profile.resume_path}`
+    : "";
+  form.elements.full_name.readOnly = true;
+  form.elements.email.readOnly = true;
+  form.elements.phone.readOnly = true;
+  $("#applicationResumeName").textContent = profile?.resume_path
+    ? profile.resume_file_name || "Uploaded resume"
+    : "No resume uploaded yet. Add one to your profile before applying to a job that requires it.";
 }
 
 function renderJobCard(job) {
@@ -2451,11 +2817,11 @@ function renderApplicationRequirements(job) {
   summaryField.hidden = !isVisibleRequirement(summaryRequirement);
   coverField.hidden = !isVisibleRequirement(coverRequirement);
   phoneInput.required = isMandatoryRequirement(phoneRequirement);
-  resumeInput.required = isMandatoryRequirement(resumeRequirement);
+  resumeInput.required = false;
   summaryInput.required = isMandatoryRequirement(summaryRequirement);
   coverInput.required = isMandatoryRequirement(coverRequirement);
   $("span", phoneField).textContent = `Phone ${isMandatoryRequirement(phoneRequirement) ? "" : "(optional)"}`.trim();
-  $("span", resumeField).textContent = `Resume URL ${isMandatoryRequirement(resumeRequirement) ? "" : "(optional)"}`.trim();
+  $("span", resumeField).textContent = `Resume from your profile ${isMandatoryRequirement(resumeRequirement) ? "" : "(optional)"}`.trim();
   $("span", summaryField).textContent = `Candidate summary ${isMandatoryRequirement(summaryRequirement) ? "" : "(optional)"}`.trim();
   $("span", coverField).textContent = `Cover letter ${isMandatoryRequirement(coverRequirement) ? "" : "(optional)"}`.trim();
   if (!isVisibleRequirement(phoneRequirement)) phoneInput.value = "";
@@ -3444,6 +3810,12 @@ function renderCandidateProfile() {
 }
 
 function renderCandidateOverview(application, job) {
+  const resumePath = String(application.resume_url || "");
+  const resumeMarkup = resumePath.startsWith(`${applicantResumeBucket}/`)
+    ? `<button class="text-link" type="button" data-download-resume="${escapeAttribute(resumePath)}">Download resume</button>`
+    : /^https:\/\//i.test(resumePath)
+      ? `<a class="text-link" href="${escapeAttribute(resumePath)}" target="_blank" rel="noopener noreferrer">Open resume</a>`
+      : `<p>No resume recorded</p>`;
   return `
     <div class="candidate-overview-grid">
       <article class="candidate-detail-card">
@@ -3466,8 +3838,39 @@ function renderCandidateOverview(application, job) {
         <strong>${escapeHtml(application.applied_at || "Not recorded")}</strong>
         <p>${escapeHtml(application.recruiter || "Unassigned")}</p>
       </article>
+      <article class="candidate-detail-card">
+        <span>General area</span>
+        <strong>${escapeHtml(application.geographical_area || "Not recorded")}</strong>
+      </article>
+      <article class="candidate-detail-card">
+        <span>Resume</span>
+        <strong>${escapeHtml(application.resume_file_name || (resumePath ? "Uploaded resume" : "Not recorded"))}</strong>
+        ${resumeMarkup}
+      </article>
     </div>
   `;
+}
+
+async function downloadApplicantResumeForHr(application) {
+  const prefix = `${applicantResumeBucket}/`;
+  const resumeUrl = String(application?.resume_url || "");
+  if (!state.session?.accessToken || !resumeUrl.startsWith(prefix)) return;
+  const path = resumeUrl.slice(prefix.length);
+  const response = await fetch(storageObjectUrl(applicantResumeBucket, path), {
+    headers: {
+      apikey: env.supabaseAnonKey,
+      Authorization: `Bearer ${state.session.accessToken}`
+    }
+  });
+  if (!response.ok) throw new Error("Resume could not be downloaded.");
+  const objectUrl = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = application.resume_file_name || "resume";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
 }
 
 function documentTypeById(typeId) {
@@ -3542,9 +3945,10 @@ function applicationDemographics(application, job) {
     ["Name", application.full_name || "Not recorded"],
     ["Phone", application.phone || "Not recorded"],
     ["Email", application.email || "Not recorded"],
+    ["General area", application.geographical_area || "Not recorded"],
     ["Role", job?.title || "General application"],
     ["Department", job?.department || "Department pending"],
-    ["Resume", application.resume_url || "Not recorded"]
+    ["Resume", application.resume_file_name || application.resume_url || "Not recorded"]
   ];
 }
 
@@ -5553,6 +5957,26 @@ function bindEvents() {
     });
   });
 
+  $("#applicantAccountButton").addEventListener("click", () => showApplicantAccount());
+  $("#jobBoardAccountButton").addEventListener("click", () => showApplicantAccount());
+  $("#updateApplicationResume").addEventListener("click", () => {
+    state.pendingApplicationJobId = state.selectedJobId;
+    showApplicantAccount();
+  });
+  $("#showApplicantSignIn").addEventListener("click", () => {
+    state.applicantAccountMode = "signin";
+    renderApplicantAccount();
+  });
+  $("#showApplicantSignUp").addEventListener("click", () => {
+    state.applicantAccountMode = "signup";
+    renderApplicantAccount();
+  });
+  $("#applicantSignInForm").addEventListener("submit", handleApplicantSignIn);
+  $("#applicantSignUpForm").addEventListener("submit", handleApplicantSignUp);
+  $("#applicantProfileForm").addEventListener("submit", handleApplicantProfileSave);
+  $("#applicantSignOut").addEventListener("click", handleApplicantSignOut);
+  $("#returnToApplication").addEventListener("click", returnToPendingApplication);
+
   $$(".hr-menu-button").forEach((button) => {
     button.addEventListener("click", () => {
       state.hrSection = button.dataset.hrSection;
@@ -5880,6 +6304,25 @@ function bindEvents() {
   $("#deleteWorkflowButton").addEventListener("click", deleteSelectedWorkflow);
   $("#profileForm").addEventListener("submit", handleProfileSubmit);
   $("#showApplicationButton").addEventListener("click", () => {
+    if (!state.applicantSession?.accessToken || !state.applicantProfile) {
+      state.pendingApplicationJobId = state.selectedJobId;
+      showApplicantAccount("signin");
+      return;
+    }
+    if (!applicantProfileComplete()) {
+      state.pendingApplicationJobId = state.selectedJobId;
+      showApplicantAccount();
+      showMessage("#applicantProfileMessage", "Complete your profile before applying.");
+      return;
+    }
+    const job = state.jobs.find((item) => item.id === state.selectedJobId);
+    const resumeRequirement = requirementForJob(job, "resume_requirement", "require_resume", "mandatory");
+    if (isMandatoryRequirement(resumeRequirement) && !state.applicantProfile.resume_path) {
+      state.pendingApplicationJobId = state.selectedJobId;
+      showApplicantAccount();
+      showMessage("#applicantProfileMessage", "Upload your resume before applying to this job.");
+      return;
+    }
     state.applicationOpen = true;
     renderApplicantPortal();
     $("#applicationPanel").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -6020,6 +6463,17 @@ function bindEvents() {
       state.candidateProfileTab = tabButton.dataset.candidateTab;
       renderCandidateProfile();
       syncRoleControls();
+      return;
+    }
+
+    const resumeButton = event.target.closest("[data-download-resume]");
+    if (resumeButton) {
+      const application = applicationById(state.selectedCandidateId);
+      try {
+        await downloadApplicantResumeForHr(application);
+      } catch (error) {
+        window.alert(error.message || "Resume could not be downloaded.");
+      }
       return;
     }
 
@@ -6718,6 +7172,9 @@ async function handleAuthSubmit(event) {
       email: responseBody.user?.email || username,
       expiresAt: responseBody.expires_at || ""
     });
+    saveApplicantSession(null);
+    state.applicantProfile = null;
+    renderApplicantAccount();
     state.hrSection = "home";
     state.jobCreateOpen = false;
     event.currentTarget.reset();
@@ -6777,56 +7234,84 @@ async function handleApplicationSubmit(event) {
   event.preventDefault();
   const selectedJob = state.jobs.find((job) => job.id === state.selectedJobId);
   if (!selectedJob) return;
+  if (!state.applicantSession?.accessToken || !state.applicantProfile) {
+    state.pendingApplicationJobId = selectedJob.id;
+    showApplicantAccount("signin");
+    return;
+  }
+  if (!applicantProfileComplete()) {
+    state.pendingApplicationJobId = selectedJob.id;
+    showApplicantAccount();
+    showMessage("#applicantProfileMessage", "Complete your profile before applying.");
+    return;
+  }
+  const resumeRequirement = requirementForJob(selectedJob, "resume_requirement", "require_resume", "mandatory");
+  if (isMandatoryRequirement(resumeRequirement) && !state.applicantProfile.resume_path) {
+    state.pendingApplicationJobId = selectedJob.id;
+    showApplicantAccount();
+    showMessage("#applicantProfileMessage", "Upload your resume before applying to this job.");
+    return;
+  }
 
   const data = Object.fromEntries(new FormData(event.currentTarget));
+  const profile = state.applicantProfile;
   const application = {
     id: `app-${Date.now()}`,
     job_id: selectedJob.id,
-    full_name: data.full_name.trim(),
-    email: data.email.trim(),
-    phone: data.phone.trim(),
-    resume_url: data.resume_url.trim(),
+    applicant_id: state.applicantSession.userId,
+    full_name: applicantFullName(),
+    email: profile.email,
+    phone: profile.phone,
+    geographical_area: profile.geographical_area,
+    resume_url: isVisibleRequirement(resumeRequirement) && profile.resume_path
+      ? `${applicantResumeBucket}/${profile.resume_path}`
+      : null,
+    resume_file_name: isVisibleRequirement(resumeRequirement) ? profile.resume_file_name || null : null,
     candidate_summary_response: String(data.candidate_summary_response || "").trim(),
-    cover_note: data.cover_note.trim(),
+    cover_note: String(data.cover_note || "").trim(),
     custom_question_response: String(data.custom_question_response || "").trim(),
     status: "new",
     source: "Career site",
-    score: 74,
+    score: null,
     applied_at: new Date().toISOString().slice(0, 10),
     recruiter: "Unassigned"
   };
 
+  const submitButton = event.currentTarget.querySelector("button[type='submit']");
+  submitButton.disabled = true;
   try {
-    if (hasSupabase) {
-      let createdRows = [];
-      const baseApplicationPayload = {
-        job_id: application.job_id,
-        full_name: application.full_name,
-        email: application.email,
-        phone: application.phone,
-        resume_url: application.resume_url,
-        cover_note: application.cover_note,
-        status: application.status,
-        source: application.source
-      };
-      try {
-        createdRows = await supabaseInsert("applications", {
-          ...baseApplicationPayload,
-          application_answers: {
-            ...(application.candidate_summary_response
-              ? { "Candidate summary": application.candidate_summary_response }
-              : {}),
-            ...(selectedJob.application_question && application.custom_question_response
-              ? { [selectedJob.application_question]: application.custom_question_response }
-              : {})
-          }
-        });
-      } catch (error) {
-        createdRows = await supabaseInsert("applications", baseApplicationPayload);
+    const payload = {
+      job_id: application.job_id,
+      applicant_id: application.applicant_id,
+      full_name: application.full_name,
+      email: application.email,
+      phone: application.phone,
+      geographical_area: application.geographical_area,
+      resume_url: application.resume_url,
+      resume_file_name: application.resume_file_name,
+      cover_note: application.cover_note,
+      status: "new",
+      source: application.source,
+      application_answers: {
+        ...(application.candidate_summary_response ? { "Candidate summary": application.candidate_summary_response } : {}),
+        ...(selectedJob.application_question && application.custom_question_response
+          ? { [selectedJob.application_question]: application.custom_question_response }
+          : {})
       }
-      const [created] = createdRows;
-      if (created?.id) application.id = created.id;
+    };
+    const response = await fetch(`${env.supabaseUrl}/rest/v1/applications`, {
+      method: "POST",
+      headers: { ...applicantHeaders(), Prefer: "return=representation" },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(result.code === "23505"
+        ? "You have already applied to this job."
+        : result.message || "Application could not be submitted.");
     }
+    const [created] = result;
+    if (created?.id) application.id = created.id;
     state.applications.unshift(application);
     event.currentTarget.reset();
     showMessage("#applicationMessage", "Application submitted.");
@@ -6835,20 +7320,13 @@ async function handleApplicationSubmit(event) {
       actor_role: "Applicant",
       candidate_name: application.full_name,
       job_title: selectedJob.title
-    });
-    await dispatchAutomationEvent("candidate_applies", application);
+    }).catch(() => null);
+    await dispatchAutomationEvent("candidate_applies", application).catch(() => null);
     renderHrWorkspace();
   } catch (error) {
-    showMessage("#applicationMessage", "Saved locally. Supabase write needs project permissions.");
-    state.applications.unshift(application);
-    await recordActivityEvent("candidate_applied", application, {
-      actor_name: application.full_name,
-      actor_role: "Applicant",
-      candidate_name: application.full_name,
-      job_title: selectedJob.title
-    });
-    await dispatchAutomationEvent("candidate_applies", application);
-    renderHrWorkspace();
+    showMessage("#applicationMessage", error.message || "Application could not be submitted.");
+  } finally {
+    submitButton.disabled = false;
   }
 }
 
@@ -6999,7 +7477,7 @@ async function handleJobSubmit(event) {
 
 function activateHashView() {
   const hash = location.hash.replace("#", "");
-  if (["landing", "applicant", "onboarding", "login", "hr"].includes(hash)) {
+  if (["landing", "applicant", "account", "onboarding", "login", "hr"].includes(hash)) {
     showView(hash, false);
     return;
   }
@@ -7011,6 +7489,8 @@ async function init() {
   bindEvents();
   renderHrWorkspace();
   await refreshCurrentUser();
+  await refreshApplicantUser();
+  renderApplicantAccount();
   await loadSupabaseData();
   populateFilters();
   renderApplicantPortal();

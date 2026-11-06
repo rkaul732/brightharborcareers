@@ -3,6 +3,7 @@
 Bright Harbor Careers is a dual-sided applicant tracking system for applicants and HR teams.
 
 - Applicants can browse an image-led job board, filter roles, view full job descriptions, and submit applications.
+- Applicants can create accounts, save contact details and a private uploaded resume, then use their profiles when applying.
 - Visitors first choose between Applicant and Hiring Team.
 - HR users land on a Home page with their profile, assigned jobs, to-do items, and recent communication activity.
 - Recruiters can create focused jobs with Published, Draft, Internal, or Confidential status, plus salary ranges, sectioned descriptions, SEO keywords, and pipeline tracking.
@@ -79,7 +80,7 @@ Open the printed URL, usually:
 http://localhost:5173
 ```
 
-Without Supabase credentials, the app runs in demo mode. You can still browse jobs, submit a local demo application, create local demo jobs, view candidates, review reports, and move candidates through the pipeline.
+Without Supabase credentials, the app runs in demo mode. You can browse jobs, create local demo jobs, view candidates, review reports, and move candidates through the pipeline. Applicant account creation and job applications require Supabase and an HTTP local or deployed URL.
 
 ## 2. Validate And Build Locally
 
@@ -118,6 +119,7 @@ supabase/migrations/20260731140000_job_status_options.sql
 supabase/migrations/20260731150000_communication_template_type.sql
 supabase/migrations/20260803120000_onboarding.sql
 supabase/migrations/20260804120000_workflow_department_access.sql
+supabase/migrations/20261106120000_applicant_accounts.sql
 ```
 
 4. Paste and run each file in Supabase before moving to the next one.
@@ -141,6 +143,7 @@ This creates:
 - communication templates, sender accounts, automation rules, queued emails, and sent/failed communication logs
 - onboarding records, uploaded onboarding document records, and a private onboarding document storage bucket
 - department access controls for reusable workflows
+- applicant profile fields, a private resume storage bucket, and signed-in application rules
 - HR role types for `recruiter`, `hiring_manager`, and `admin`
 - row-level security policies
 
@@ -230,6 +233,19 @@ The email contains two links:
 - Deny request
 
 Approving a request marks it approved in Supabase and attempts to send the requester a Supabase invite so they can set a password.
+
+### Applicant accounts and resumes
+
+Run `supabase/migrations/20261106120000_applicant_accounts.sql` after the earlier migrations. In Supabase Authentication, allow new email-and-password sign-ups and configure email confirmation. Add these exact applicant confirmation redirects to the Auth redirect allow list, using your actual production domain:
+
+```text
+http://localhost:5173/?auth=applicant
+https://your-careers-domain.example/?auth=applicant
+```
+
+Applicants open the job board, choose **Sign in or create account**, and register with their name, email, phone, general area, and a password. After confirming email, they sign in and upload a PNG, JPEG, DOC, DOCX, or PDF resume (up to 10 MB) on their profile. Files are stored in the private `applicant-resumes` bucket; only the applicant and HR roles can read them. Applying to a job requires an applicant session and uses the saved profile. Jobs that require a resume prompt the applicant to upload one first. HR can download the saved application resume from the candidate overview.
+
+Open the site through `npm run dev` or the deployed URL for accounts. Opening `public/index.html` directly as a `file://` page cannot use the Supabase account flow.
 
 ## 6. Set Up Workflows
 
