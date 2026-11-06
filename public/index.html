@@ -83,7 +83,7 @@
           <img src="/assets/bhh-logo.png" alt="Bright Harbor Healthcare" width="1000" height="428">
           <span class="brand-product">
             <strong>Careers</strong>
-            <small>Hiring portal</small>
+            <small>Portal</small>
           </span>
         </a>
 
@@ -125,14 +125,24 @@
         <section class="view is-active" id="landingView" aria-labelledby="landingHeading">
           <div class="landing-layout">
             <section class="landing-hero">
-              <p class="eyebrow">Bright Harbor Careers</p>
-              <h1 id="landingHeading">Welcome to Bright Harbor Careers.</h1>
+              <p class="eyebrow">Bright Harbor careers portal</p>
+              <h1 id="landingHeading">A brighter path to your next role.</h1>
               <p class="landing-copy">
-                Select your access type to continue to open roles or hiring operations.
+                Explore opportunities, support every step of hiring, and get ready for your first day with Bright Harbor Healthcare.
               </p>
+              <div class="landing-actions">
+                <button class="landing-action-primary" type="button" data-go-view="applicant">Browse jobs <span aria-hidden="true">→</span></button>
+                <button class="landing-action-secondary" type="button" data-go-view="hr">Hiring team sign in</button>
+              </div>
             </section>
 
             <section class="choice-grid" aria-label="Choose user type">
+              <div class="choice-header">
+                <span>Careers workspace</span>
+                <span class="choice-header-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              </div>
+              <h2>Your next step, together.</h2>
+              <p class="choice-intro">Choose the place that fits where you are in your journey.</p>
               <button class="choice-card" type="button" data-go-view="applicant">
                 <svg><use href="#icon-search"></use></svg>
                 <span>
@@ -154,8 +164,10 @@
                   <small>Complete onboarding documents after hire.</small>
                 </span>
               </button>
+              <div class="choice-progress" aria-hidden="true"><span></span></div>
             </section>
           </div>
+          <p class="landing-footer">Bright Harbor Healthcare · Careers Portal</p>
         </section>
 
         <section class="view" id="applicantView" aria-labelledby="applicantHeading">
@@ -317,12 +329,18 @@
 
         <section class="view" id="loginView" aria-labelledby="loginHeading">
           <div class="login-layout">
+            <aside class="login-brand-panel" aria-label="Bright Harbor Healthcare hiring team">
+              <p class="eyebrow">Bright Harbor Healthcare</p>
+              <h2>A more connected way to build your team.</h2>
+              <p>Manage opportunities, review candidates, and move hiring forward from one secure workspace.</p>
+              <small>For Bright Harbor hiring team members</small>
+            </aside>
             <section class="login-panel">
               <div>
-                <p class="eyebrow">Hiring team</p>
-                <h1 id="loginHeading">Hiring team login</h1>
+                <p class="eyebrow">Account access</p>
+                <h1 id="loginHeading">Welcome back</h1>
                 <p class="landing-copy">
-                  Enter your approved account credentials to access hiring operations.
+                  Log in with your approved Bright Harbor account to reach the hiring workspace.
                 </p>
               </div>
 
@@ -330,7 +348,7 @@
 
               <form class="auth-panel" id="authForm">
                 <label class="field" id="authUsernameField">
-                  <span>Username</span>
+                  <span>Email</span>
                   <input name="username" type="email" required autocomplete="username" placeholder="you@brightharbor.org">
                 </label>
                 <label class="field" id="authPasswordField">
@@ -339,8 +357,7 @@
                 </label>
                 <div class="auth-actions">
                   <button class="primary-action" type="submit" id="authSubmitButton">
-                    <svg><use href="#icon-database"></use></svg>
-                    Submit
+                    Log in
                   </button>
                   <button class="secondary-action" type="button" id="continueToWorkspace" hidden>
                     Continue to workspace

@@ -93,7 +93,7 @@ const netlifyFunctionsIncludeNameMergeFields =
   automationFunction.includes("candidate_first_name") && automationFunction.includes("candidate_last_name");
 
 const checks = [
-  [html.includes("Welcome to Bright Harbor Careers."), "Landing chooser"],
+  [html.includes('id="landingView"') && html.includes('class="choice-grid"'), "Landing chooser"],
   [html.includes("Applicant"), "Applicant entry"],
   [html.includes("Hiring Team"), "Hiring Team entry"],
   [html.includes("jobBoardHero") && html.includes("filtersToggle"), "Job board hero and filters"],
