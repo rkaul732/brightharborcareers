@@ -5,6 +5,12 @@ const requiredFiles = [
   "public/index.html",
   "public/styles.css",
   "public/app.js",
+  "public/staff-programs.js",
+  "public/staff-portal.css",
+  "public/page-builder.js",
+  "public/page-builder-ui.js",
+  "public/page-builder.css",
+  "public/corporate.css",
   "public/assets/brand-mark.svg",
   "public/assets/job-board-hero.png",
   "netlify.toml",
@@ -26,7 +32,9 @@ const requiredFiles = [
   "supabase/migrations/20260731150000_communication_template_type.sql",
   "supabase/migrations/20260803120000_onboarding.sql",
   "supabase/migrations/20260804120000_workflow_department_access.sql",
-  "supabase/migrations/20261106120000_applicant_accounts.sql"
+  "supabase/migrations/20261106120000_applicant_accounts.sql",
+  "supabase/migrations/20261109120000_job_board_page_builder.sql",
+  "supabase/migrations/20261120120000_applicant_application_drafts.sql"
 ];
 
 const root = process.cwd();

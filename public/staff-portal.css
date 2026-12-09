@@ -1,0 +1,25 @@
+.staff-setup-layout {
+  width: min(100% - 2rem, 860px);
+  margin: 2.5rem auto 4rem;
+}
+
+.staff-setup-card {
+  background: #fff;
+  border: 1px solid #d9e7f1;
+  border-radius: 18px;
+  box-shadow: 0 14px 36px rgb(28 47 67 / 8%);
+  padding: clamp(1.25rem, 3vw, 2.5rem);
+}
+
+.staff-setup-card h1 { color: #1c2f43; }
+.staff-setup-card > p { color: #346990; }
+.staff-setup-card form { display: grid; gap: 1.25rem; margin-top: 1.5rem; }
+.staff-program-groups { display: grid; gap: .75rem; }
+.staff-program-groups details { border: 1px solid #d8e6f1; border-radius: 10px; background: #eef5fb; }
+.staff-program-groups summary { cursor: pointer; padding: .85rem 1rem; font-weight: 700; color: #1c2f43; }
+.staff-program-options { display: grid; gap: .35rem; padding: .35rem 1rem 1rem; background: #fff; border-radius: 0 0 10px 10px; }
+.staff-program-options label { display: flex; align-items: flex-start; gap: .65rem; padding: .4rem; color: #1c2f43; }
+.staff-program-options label:hover { background: #eef5fb; }
+.staff-program-options label.is-child { padding-left: 1.6rem; }
+.staff-program-options input { accent-color: #346990; margin-top: .2rem; }
+.staff-home-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 1.5rem; }

@@ -8,7 +8,14 @@
     <link rel="icon" href="/assets/brand-mark.svg" type="image/svg+xml">
     <link rel="preload" href="/styles.css" as="style">
     <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/page-builder.css">
+    <link rel="stylesheet" href="/corporate.css">
+    <link rel="stylesheet" href="/corporate-refresh.css">
+    <link rel="stylesheet" href="/staff-portal.css">
     <script src="/env.js"></script>
+    <script src="/staff-programs.js"></script>
+    <script defer src="/page-builder.js"></script>
+    <script defer src="/page-builder-ui.js"></script>
     <script defer src="/app.js"></script>
   </head>
   <body>
@@ -90,11 +97,15 @@
         <nav class="main-tabs public-tabs" aria-label="Main workspace">
           <button class="tab is-active" type="button" data-view="applicant">
             <svg><use href="#icon-search"></use></svg>
-            Applicant
+            Find Jobs
           </button>
           <button class="tab" type="button" data-view="hr">
             <svg><use href="#icon-briefcase"></use></svg>
             Hiring Team
+          </button>
+          <button class="tab" type="button" data-view="staffLogin">
+            <svg><use href="#icon-users"></use></svg>
+            Staff
           </button>
           <button class="tab" type="button" data-view="onboarding">
             <svg><use href="#icon-users"></use></svg>
@@ -126,24 +137,22 @@
         <section class="view is-active" id="landingView" aria-labelledby="landingHeading">
           <div class="landing-layout">
             <section class="landing-hero">
-              <p class="eyebrow">Bright Harbor careers portal</p>
-              <h1 id="landingHeading">A brighter path to your next role.</h1>
+              <p class="eyebrow">Careers at Bright Harbor Healthcare</p>
+              <h1 id="landingHeading">Build a career that makes a difference.</h1>
               <p class="landing-copy">
-                Explore opportunities, support every step of hiring, and get ready for your first day with Bright Harbor Healthcare.
+                Explore open roles, connect with our hiring team, and take your next step with Bright Harbor Healthcare.
               </p>
               <div class="landing-actions">
-                <button class="landing-action-primary" type="button" data-go-view="applicant">Browse jobs <span aria-hidden="true">→</span></button>
+                <button class="landing-action-primary" type="button" data-go-view="applicant">Explore open positions</button>
                 <button class="landing-action-secondary" type="button" data-go-view="hr">Hiring team sign in</button>
+                <button class="landing-action-secondary" type="button" data-go-view="staffLogin">Staff sign in</button>
               </div>
             </section>
 
             <section class="choice-grid" aria-label="Choose user type">
-              <div class="choice-header">
-                <span>Careers workspace</span>
-                <span class="choice-header-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              </div>
-              <h2>Your next step, together.</h2>
-              <p class="choice-intro">Everything you need for your next step.</p>
+              <div class="choice-header"><span>Your path forward</span></div>
+              <h2>What brings you here?</h2>
+              <p class="choice-intro">Choose where you are in the hiring journey.</p>
               <button class="choice-card" type="button" data-go-view="applicant">
                 <svg><use href="#icon-search"></use></svg>
                 <span>
@@ -158,6 +167,13 @@
                   <small>Sign in or request access to hiring operations.</small>
                 </span>
               </button>
+              <button class="choice-card" type="button" data-go-view="staffLogin">
+                <svg><use href="#icon-users"></use></svg>
+                <span>
+                  <strong>Staff</strong>
+                  <small>Sign in with your Staffing account and choose your programs.</small>
+                </span>
+              </button>
               <button class="choice-card" type="button" data-go-view="onboarding">
                 <svg><use href="#icon-users"></use></svg>
                 <span>
@@ -165,10 +181,9 @@
                   <small>Complete onboarding documents after hire.</small>
                 </span>
               </button>
-              <div class="choice-progress" aria-hidden="true"><span></span></div>
             </section>
           </div>
-          <p class="landing-footer">Bright Harbor Healthcare · Careers Portal</p>
+          <p class="landing-footer">Bright Harbor Healthcare <span>Careers</span></p>
         </section>
 
         <section class="view" id="applicantView" aria-labelledby="applicantHeading">
@@ -176,6 +191,7 @@
             <div class="applicant-account-bar">
               <p id="applicantAccountStatus">Create an applicant account to save your details and apply.</p>
               <button class="secondary-action small" type="button" id="jobBoardAccountButton">Sign in or create account</button>
+              <button class="secondary-action small" type="button" id="myApplicationsButton" hidden>My Applications</button>
             </div>
             <section class="job-board-hero" id="jobBoardHero">
               <div class="job-board-hero-content">
@@ -186,6 +202,12 @@
                 </p>
               </div>
             </section>
+
+            <div class="board-layout-preview-notice" id="boardLayoutPreviewNotice" hidden>
+              <span>Previewing your unpublished page layout</span>
+              <button type="button" id="backToBoardEditor">Back to editor</button>
+            </div>
+            <div class="job-board-custom-sections" id="jobBoardSectionsBefore"></div>
 
             <section class="job-board-panel" aria-label="Available jobs">
               <section class="department-strip" aria-label="Departments with openings">
@@ -234,6 +256,8 @@
               <div class="job-list" id="jobList"></div>
             </section>
 
+            <div class="job-board-custom-sections" id="jobBoardSectionsAfter"></div>
+
             <section class="job-detail-page" id="jobDetailPage" aria-live="polite" hidden>
               <article class="job-detail" id="jobDetail"></article>
               <div class="job-detail-actions">
@@ -271,6 +295,7 @@
                     <p id="applicationResumeName">No resume uploaded yet.</p>
                     <input name="resume_url" type="hidden">
                     <button class="text-link" type="button" id="updateApplicationResume">Update your profile</button>
+                    <input name="guest_resume" id="guestApplicationResume" type="file" accept=".png,.jpg,.jpeg,.doc,.docx,.pdf" hidden>
                   </div>
                   <label class="field">
                     <span>General area</span>
@@ -293,9 +318,23 @@
                   <svg><use href="#icon-send"></use></svg>
                   Submit application
                 </button>
+                <button class="secondary-action" type="button" id="saveApplicationDraft">Save draft</button>
                 <p class="form-message" id="applicationMessage" role="status"></p>
               </form>
             </section>
+          </div>
+        </section>
+
+        <section class="view" id="myApplicationsView" aria-labelledby="myApplicationsHeading">
+          <div class="applicant-account-layout">
+            <header class="applicant-account-heading">
+              <p class="eyebrow">Applicant account</p>
+              <h1 id="myApplicationsHeading">My Applications</h1>
+              <p>Review submitted applications and continue saved drafts.</p>
+            </header>
+            <div class="applicant-account-card" id="myApplicationsList"></div>
+            <p class="form-message" id="myApplicationsMessage" role="status"></p>
+            <button class="secondary-action" type="button" id="backToJobsFromApplications">Browse jobs</button>
           </div>
         </section>
 
@@ -314,9 +353,11 @@
               </div>
               <form class="applicant-account-card" id="applicantSignInForm">
                 <h2>Welcome back</h2>
+                <p class="account-help" id="applicantApplyPrompt" hidden>Have an account? Sign in to use your saved profile and resume, or continue without an account.</p>
                 <label class="field"><span>Email</span><input name="email" type="email" required autocomplete="email"></label>
-                <label class="field"><span>Password</span><input name="password" type="password" required autocomplete="current-password"></label>
+                <label class="field"><span>Password</span><input name="password" type="password" required minlength="8" maxlength="12" autocomplete="current-password"></label>
                 <button class="primary-action" type="submit">Sign in</button>
+                <button class="secondary-action" type="button" id="continueAsGuest" hidden>Continue without an account</button>
                 <p class="form-message" id="applicantSignInMessage" role="status"></p>
               </form>
               <form class="applicant-account-card" id="applicantSignUpForm" hidden>
@@ -327,7 +368,7 @@
                   <label class="field"><span>Email</span><input name="email" type="email" required autocomplete="email"></label>
                   <label class="field"><span>Phone number</span><input name="phone" type="tel" required autocomplete="tel"></label>
                   <label class="field wide"><span>General area</span><input name="geographical_area" required placeholder="Town, county, state, or region"></label>
-                  <label class="field wide"><span>Password</span><input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+                  <label class="field wide"><span>Password (8–12 characters)</span><input name="password" type="password" required minlength="8" maxlength="12" autocomplete="new-password"></label>
                 </div>
                 <p class="account-help">After confirming your email, sign in to upload your resume and complete your profile.</p>
                 <button class="primary-action" type="submit">Create account</button>
@@ -488,6 +529,87 @@
                   <p class="form-message" id="requestAccountMessage" role="status"></p>
                 </form>
               </section>
+            </section>
+          </div>
+        </section>
+
+        <section class="view" id="resetPasswordView" aria-labelledby="resetPasswordHeading">
+          <div class="login-layout">
+            <section class="login-panel">
+              <p class="eyebrow">Account recovery</p>
+              <h1 id="resetPasswordHeading">Choose a new password</h1>
+              <p id="resetPasswordDescription">Enter a new password for your Bright Harbor account.</p>
+              <form class="auth-panel" id="changePasswordForm">
+                <label class="field"><span>New password</span><input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+                <label class="field"><span>Confirm new password</span><input name="confirm_password" type="password" required minlength="8" autocomplete="new-password"></label>
+                <button class="primary-action" type="submit">Update password</button>
+                <p class="form-message" id="changePasswordMessage" role="status"></p>
+              </form>
+              <button class="text-link" type="button" id="backToLoginFromReset">Back to sign in</button>
+            </section>
+          </div>
+        </section>
+
+        <section class="view" id="staffLoginView" aria-labelledby="staffLoginHeading">
+          <div class="login-layout">
+            <section class="login-panel">
+              <p class="eyebrow">Staff account</p>
+              <h1 id="staffLoginHeading">Staff sign in</h1>
+              <p>Use the same Bright Harbor account you use for Staffing.</p>
+              <form class="auth-panel" id="staffLoginForm">
+                <label class="field"><span>Work email</span><input name="email" type="email" required autocomplete="username" placeholder="you@brightharbor.org"></label>
+                <label class="field"><span>Password</span><input name="password" type="password" required autocomplete="current-password"></label>
+                <button class="primary-action" type="submit">Sign in</button>
+                <p class="form-message" id="staffLoginMessage" role="status"></p>
+              </form>
+            </section>
+          </div>
+        </section>
+
+        <section class="view" id="staffPasswordView" aria-labelledby="staffPasswordHeading">
+          <div class="login-layout">
+            <section class="login-panel">
+              <p class="eyebrow">Staff account · Step 1 of 2</p>
+              <h1 id="staffPasswordHeading">Create your own password</h1>
+              <p>Your temporary password worked. Choose a private password, then select your programs without signing in again.</p>
+              <form class="auth-panel" id="staffPasswordForm">
+                <label class="field"><span>New password</span><input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+                <label class="field"><span>Confirm new password</span><input name="confirm_password" type="password" required minlength="8" autocomplete="new-password"></label>
+                <button class="primary-action" type="submit">Save password and continue</button>
+                <p class="form-message" id="staffPasswordMessage" role="status"></p>
+              </form>
+            </section>
+          </div>
+        </section>
+
+        <section class="view" id="staffProgramsView" aria-labelledby="staffProgramsHeading">
+          <div class="staff-setup-layout">
+            <section class="staff-setup-card">
+              <p class="eyebrow">Staff account · Step 2 of 2</p>
+              <h1 id="staffProgramsHeading">Select your programs</h1>
+              <p>Choose every program you work for, then designate one primary program.</p>
+              <form id="staffProgramsForm">
+                <label class="field"><span>Full name</span><input name="full_name" required autocomplete="name"></label>
+                <div class="staff-program-groups" id="staffProgramGroups"></div>
+                <label class="field"><span>Primary program</span><select name="primary_program" required><option value="">Select your primary program</option></select></label>
+                <button class="primary-action" type="submit">Save programs</button>
+                <p class="form-message" id="staffProgramsMessage" role="status"></p>
+              </form>
+            </section>
+          </div>
+        </section>
+
+        <section class="view" id="staffHomeView" aria-labelledby="staffHomeHeading">
+          <div class="staff-setup-layout">
+            <section class="staff-setup-card">
+              <p class="eyebrow">Staff account</p>
+              <h1 id="staffHomeHeading">My profile</h1>
+              <p id="staffHomeEmail"></p>
+              <p id="staffHomePrograms"></p>
+              <div class="staff-home-actions">
+                <button class="secondary-action" type="button" id="staffEditPrograms">Edit programs</button>
+                <button class="text-link" type="button" id="staffSignOut">Sign out</button>
+              </div>
             </section>
           </div>
         </section>
@@ -1444,6 +1566,30 @@
                     </button>
                     <p class="form-message" id="boardSettingsMessage" role="status"></p>
                   </form>
+
+                  <section class="page-builder-panel" id="pageBuilderPanel" hidden>
+                    <div class="section-header">
+                      <div>
+                        <p class="eyebrow">Super admin</p>
+                        <h2>Job listing page editor</h2>
+                        <p>Add sections before or after the job listings. Preview your draft before publishing.</p>
+                      </div>
+                    </div>
+                    <div class="page-builder-actions">
+                      <button type="button" class="secondary-action" data-add-board-section="text">+ Text box</button>
+                      <button type="button" class="secondary-action" data-add-board-section="image">+ Image</button>
+                      <button type="button" class="secondary-action" data-add-board-section="testimonials">+ Testimonials</button>
+                    </div>
+                    <div class="page-builder-workspace">
+                      <div class="page-builder-list" id="pageBuilderList" aria-label="Page sections"></div>
+                      <div class="page-builder-editor" id="pageBuilderEditor"></div>
+                    </div>
+                    <div class="page-builder-actions">
+                      <button type="button" class="secondary-action" id="previewBoardLayout">Preview draft</button>
+                      <button type="button" class="primary-action" id="publishBoardLayout">Publish layout</button>
+                    </div>
+                    <p class="form-message" id="pageBuilderMessage" role="status"></p>
+                  </section>
 
                   <div class="permissions-grid" id="permissionsGrid"></div>
                 </section>

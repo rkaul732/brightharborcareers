@@ -1,4 +1,6 @@
 window.BHC_ENV = {
   supabaseUrl: "",
-  supabaseAnonKey: ""
+  supabaseAnonKey: "",
+  staffingSupabaseUrl: "",
+  staffingSupabaseAnonKey: ""
 };

@@ -4,6 +4,7 @@ Bright Harbor Careers is a dual-sided applicant tracking system for applicants a
 
 - Applicants can browse an image-led job board, filter roles, view full job descriptions, and submit applications.
 - Applicants can create accounts, save contact details and a private uploaded resume, then use their profiles when applying.
+- Staff can sign in with their Bright Harbor Staffing credentials, change a temporary password, and select their programs and primary program in a staff-only profile area.
 - Visitors first choose between Applicant and Hiring Team.
 - HR users land on a Home page with their profile, assigned jobs, to-do items, and recent communication activity.
 - Recruiters can create focused jobs with Published, Draft, Internal, or Confidential status, plus salary ranges, sectioned descriptions, SEO keywords, and pipeline tracking.
@@ -120,9 +121,24 @@ supabase/migrations/20260731150000_communication_template_type.sql
 supabase/migrations/20260803120000_onboarding.sql
 supabase/migrations/20260804120000_workflow_department_access.sql
 supabase/migrations/20261106120000_applicant_accounts.sql
+supabase/migrations/20261109120000_job_board_page_builder.sql
+supabase/migrations/20261120120000_applicant_application_drafts.sql
 ```
 
 4. Paste and run each file in Supabase before moving to the next one.
+
+The November 20 application migration adds private saved drafts and a private resume bucket for applicants who choose to apply without an account. Signed-in applicants can open **My Applications** to review submissions and continue drafts. Guest submissions cannot appear in an account unless they are linked to one later.
+
+To enable the page editor, run the final migration above. Then promote one existing HR admin from the Supabase SQL Editor (replace the email with that admin's address):
+
+```sql
+update public.profiles
+set is_super_admin = true
+where id in (select id from auth.users where email = 'admin@example.com')
+  and role = 'admin';
+```
+
+Sign out and back in. Open **HR → Settings** and scroll to **Job listing page editor**. The editor supports text formatting, images, testimonial carousels, colors, type sizes, spacing, placement above or below jobs, preview, and publishing. Uploaded images are stored in the public `job-board-media` bucket; only promoted super admins can upload or publish.
 
 This creates:
 
@@ -167,12 +183,15 @@ Put this inside it, using your real Supabase values:
 ```text
 SUPABASE_URL=https://your-project-ref.supabase.co
 SUPABASE_ANON_KEY=your-public-anon-key
+STAFFING_SUPABASE_URL=https://your-staffing-project-ref.supabase.co
+STAFFING_SUPABASE_ANON_KEY=your-staffing-public-anon-key
 ```
 
 You can find these in Supabase under Project Settings, then API:
 
 - `SUPABASE_URL` is the Project URL.
 - `SUPABASE_ANON_KEY` is the public anon key.
+- The `STAFFING_` values come from the Bright Harbor Staffing Supabase project. The staff portal signs in against that project's Auth service so staff use one password on both sites. Staff still sign in separately on each site.
 
 Do not use the `service_role` key in this app.
 
@@ -208,6 +227,15 @@ In Supabase:
 2. Make sure the Email provider is enabled.
 3. Make sure email-and-password sign-in is allowed.
 4. Add your local and production URLs to the allowed redirect URLs so Supabase invites and password recovery links return to the correct site.
+
+For Hiring Team password resets, add these exact redirect URLs in **Supabase → Authentication → URL Configuration** (use your real production domain):
+
+```text
+http://localhost:5173/?auth=recovery
+https://your-careers-domain.example/?auth=recovery
+```
+
+In **Authentication → Emails → Reset password**, the reset button should link to `{{ .ConfirmationURL }}`. After updating the site, request a fresh reset email; links sent before this change still point to the old login route.
 
 For local development, add:
 
@@ -424,6 +452,8 @@ Node version: 20
 ```text
 SUPABASE_URL
 SUPABASE_ANON_KEY
+STAFFING_SUPABASE_URL
+STAFFING_SUPABASE_ANON_KEY
 SUPABASE_SERVICE_ROLE_KEY
 RESEND_API_KEY
 EMAIL_FROM

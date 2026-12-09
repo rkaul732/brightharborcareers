@@ -27,7 +27,9 @@ function envScript() {
     {
       supabaseUrl: process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "",
       supabaseAnonKey:
-        process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || ""
+        process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || "",
+      staffingSupabaseUrl: process.env.STAFFING_SUPABASE_URL || "",
+      staffingSupabaseAnonKey: process.env.STAFFING_SUPABASE_ANON_KEY || ""
     },
     null,
     2

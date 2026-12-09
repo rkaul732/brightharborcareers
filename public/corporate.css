@@ -1,0 +1,26 @@
+/* Bright Harbor's public-facing pages use a restrained, corporate presentation. */
+body { background: #f8fafc; }
+.topbar { background: #fff; border-bottom: 1px solid #d9e4eb; box-shadow: 0 2px 12px rgba(28,47,67,.04); }
+.topbar::after { display: none; }
+.brand img { object-fit: contain; }
+.public-tabs .tab { border-radius: 4px; }
+.public-tabs .tab.is-active { background: #346990; }
+.landing-layout { border-radius: 6px; background: linear-gradient(110deg, rgba(28,47,67,.97), rgba(52,105,144,.90)), url('/assets/job-board-hero.png') center/cover; box-shadow: 0 12px 32px rgba(28,47,67,.12); }
+.landing-hero h1 { letter-spacing: -.035em; }
+.job-board-layout { gap: 22px; }
+.job-board-hero { border-radius: 6px; min-height: 310px; box-shadow: 0 8px 24px rgba(28,47,67,.12); }
+.job-board-hero-content { padding: clamp(28px,4vw,52px); }
+.job-board-panel, .job-detail-page, .apply-form, .applicant-account-card { border-radius: 6px; box-shadow: 0 4px 18px rgba(28,47,67,.05); }
+.job-row { border-radius: 4px; }
+.job-row:hover, .job-row.is-selected { border-color: #346990; }
+.primary-action { background: #346990; border-radius: 4px; }
+.primary-action:hover { background: #1c2f43; }
+.secondary-action { border-radius: 4px; }
+.applicant-account-heading { border-radius: 6px; min-height: 460px; background: linear-gradient(140deg, #1c2f43, #346990); box-shadow: 0 8px 24px rgba(28,47,67,.12); }
+.applicant-account-heading::after { border-color: rgba(238,245,251,.08); }
+.applicant-account-bar { border-radius: 4px; background: #eef5fb; }
+.my-application-row { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 18px 0; border-bottom: 1px solid #d9e4eb; }
+.my-application-row:last-child { border-bottom: 0; }
+.my-application-row h2 { margin: 0 0 4px; font-size: 18px; }
+.my-application-row p { margin: 0; color: #346990; font-size: 14px; }
+@media (max-width: 720px) { .my-application-row { align-items: flex-start; flex-direction: column; } }

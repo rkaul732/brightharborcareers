@@ -3,6 +3,7 @@ const hasSupabase =
   Boolean(env.supabaseUrl && env.supabaseAnonKey) &&
   !env.supabaseUrl.includes("your-project-ref") &&
   !env.supabaseAnonKey.includes("your-public");
+const hasStaffingAuth = Boolean(env.staffingSupabaseUrl && env.staffingSupabaseAnonKey);
 
 const roleProfiles = {
   recruiter: {
@@ -702,11 +703,25 @@ const state = {
   jobCreateOpen: false,
   session: readInitialSession(),
   applicantSession: readInitialApplicantSession(),
+  staffSession: readInitialStaffSession(),
+  staffRole: "employee",
+  staffSelectedPrograms: [],
+  staffPrimaryProgram: "",
+  recoverySession: readInitialRecoverySession(),
   applicantProfile: null,
+  applicantApplications: [],
+  applicationDrafts: [],
   applicantAccountMode: "signin",
+  guestApplicationMode: false,
   pendingApplicationJobId: "",
   profile: initialProfile,
   boardSettings: readLocalBoardSettings(),
+  boardSections: [],
+  boardDraftSections: [],
+  boardLayoutPreview: false,
+  superAdminVerifiedFor: "",
+  selectedBoardSectionId: "",
+  carouselPositions: {},
   departments: readLocalDepartments(),
   pipelineSettings: readLocalPipelineSettings(),
   workflows: readLocalWorkflows(),
@@ -1050,6 +1065,7 @@ function normalizeProfile(profile = {}) {
     title: String(profile.title || "").trim(),
     department: String(profile.department || "").trim(),
     avatar_url: String(profile.avatar_url || "").trim(),
+    is_super_admin: profile.is_super_admin === true,
     role
   };
 }
@@ -1827,6 +1843,8 @@ async function loadSupabaseData() {
 
   try {
     await loadJobBoardSettings();
+    await BHCPageBuilderApp.load();
+    if (state.session?.accessToken) await loadCurrentProfile();
     await loadDepartments();
     if (state.session?.accessToken) {
       await loadPipelineSettings();
@@ -1908,7 +1926,6 @@ async function loadSupabaseData() {
       await loadCommunicationData();
       await loadOnboardingData();
       await loadActivityData();
-      await loadCurrentProfile();
     }
   } catch (error) {
     setConnection(Boolean(state.session?.accessToken), state.session?.accessToken ? "HR session limited" : "Demo data");
@@ -1923,7 +1940,7 @@ async function loadCurrentProfile() {
     try {
       profiles = await supabaseSelect(
         "profiles",
-        `select=full_name,email,role,title,department,avatar_url&id=eq.${encodeURIComponent(state.session.userId)}&limit=1`,
+        `select=full_name,email,role,title,department,avatar_url,is_super_admin&id=eq.${encodeURIComponent(state.session.userId)}&limit=1`,
         true
       );
     } catch (error) {
@@ -1935,8 +1952,9 @@ async function loadCurrentProfile() {
     }
 
     if (profiles[0]) {
-      state.profile = normalizeProfile({ ...state.profile, ...profiles[0] });
+      state.profile = normalizeProfile({ ...state.profile, ...profiles[0], is_super_admin: profiles[0].is_super_admin === true });
       state.role = state.profile.role;
+      state.superAdminVerifiedFor = state.session.userId;
       saveLocalProfile(state.profile);
     }
   } catch (error) {
@@ -2126,8 +2144,9 @@ async function loadOnboardingData() {
 }
 
 function readInitialSession() {
-  if (new URLSearchParams(location.search).get("auth") === "applicant") return null;
+  if (["applicant", "recovery"].includes(new URLSearchParams(location.search).get("auth"))) return null;
   const hashParams = new URLSearchParams(location.hash.startsWith("#") ? location.hash.slice(1) : "");
+  if (hashParams.get("type") === "recovery") return null;
   const accessToken = hashParams.get("access_token");
   const refreshToken = hashParams.get("refresh_token");
 
@@ -2148,6 +2167,23 @@ function readInitialSession() {
   } catch (error) {
     return null;
   }
+}
+
+function readInitialRecoverySession() {
+  const query = new URLSearchParams(location.search);
+  const hash = new URLSearchParams(location.hash.startsWith("#") ? location.hash.slice(1) : "");
+  if (query.get("auth") === "recovery" || hash.get("type") === "recovery") {
+    const accessToken = hash.get("access_token");
+    if (accessToken && hash.get("type") === "recovery") {
+      const session = { accessToken, refreshToken: hash.get("refresh_token") || "" };
+      sessionStorage.setItem("bhc-recovery-session", JSON.stringify(session));
+      history.replaceState(null, "", `${location.pathname}#resetPassword`);
+      return session;
+    }
+    history.replaceState(null, "", `${location.pathname}#resetPassword`);
+  }
+  try { return JSON.parse(sessionStorage.getItem("bhc-recovery-session") || "null"); }
+  catch (error) { return null; }
 }
 
 function readInitialApplicantSession() {
@@ -2171,10 +2207,21 @@ function readInitialApplicantSession() {
   }
 }
 
+function readInitialStaffSession() {
+  try { return JSON.parse(sessionStorage.getItem("bhc-staff-session") || "null"); }
+  catch (error) { return null; }
+}
+
 function saveApplicantSession(session) {
   state.applicantSession = session;
   if (session) sessionStorage.setItem("bhc-applicant-session", JSON.stringify(session));
   else sessionStorage.removeItem("bhc-applicant-session");
+}
+
+function saveStaffSession(session) {
+  state.staffSession = session;
+  if (session) sessionStorage.setItem("bhc-staff-session", JSON.stringify(session));
+  else sessionStorage.removeItem("bhc-staff-session");
 }
 
 function saveSession(session) {
@@ -2199,7 +2246,12 @@ async function refreshCurrentUser() {
   }
 
   const user = await response.json();
-  saveSession({ ...state.session, userId: user.id || state.session.userId || "", email: user.email || state.session.email || "" });
+  saveSession({
+    ...state.session,
+    userId: user.id || state.session.userId || "",
+    email: user.email || state.session.email || "",
+    mustChangePassword: user.user_metadata?.must_change_password === true
+  });
   state.profile = normalizeProfile({
     ...state.profile,
     email: user.email || state.profile.email,
@@ -2256,10 +2308,13 @@ function renderApplicantAccount() {
   $("#showApplicantSignUp").classList.toggle("is-active", state.applicantAccountMode === "signup");
   $("#applicantAccountButton").textContent = signedIn ? "My applicant profile" : "Applicant account";
   $("#jobBoardAccountButton").textContent = signedIn ? "Edit my profile" : "Sign in or create account";
+  $("#myApplicationsButton").hidden = !signedIn;
   $("#applicantAccountStatus").textContent = signedIn
     ? `Signed in as ${state.applicantProfile.email}. Your profile details will be used when you apply.`
     : "Create an applicant account to save your details and apply.";
   $("#returnToApplication").hidden = !state.pendingApplicationJobId;
+  $("#applicantApplyPrompt").hidden = !state.pendingApplicationJobId;
+  $("#continueAsGuest").hidden = !state.pendingApplicationJobId;
   if (!signedIn) return;
 
   const profile = state.applicantProfile;
@@ -2282,6 +2337,84 @@ function showApplicantAccount(mode = "signin") {
   $(state.applicantSession?.accessToken ? "#applicantProfileForm input[name='first_name']" : "#applicantSignInForm input[name='email']")?.focus();
 }
 
+async function loadMyApplications() {
+  if (!state.applicantSession?.userId) return;
+  const applicantId = encodeURIComponent(state.applicantSession.userId);
+  const [submittedResult, draftResult] = await Promise.allSettled([
+    fetch(`${env.supabaseUrl}/rest/v1/applications?select=id,job_id,status,applied_at&applicant_id=eq.${applicantId}&order=applied_at.desc`, { headers: applicantHeaders("") }).then(async (response) => {
+      if (!response.ok) throw new Error("Submitted applications could not be loaded.");
+      return response.json();
+    }),
+    fetch(`${env.supabaseUrl}/rest/v1/application_drafts?select=id,job_id,answers,updated_at&applicant_id=eq.${applicantId}&order=updated_at.desc`, { headers: applicantHeaders("") }).then(async (response) => {
+      if (!response.ok) throw new Error("Run the application drafts migration in Supabase to save drafts.");
+      return response.json();
+    })
+  ]);
+  state.applicantApplications = submittedResult.status === "fulfilled" ? submittedResult.value : [];
+  state.applicationDrafts = draftResult.status === "fulfilled" ? draftResult.value : [];
+  renderMyApplications();
+  if (submittedResult.status === "rejected" || draftResult.status === "rejected") {
+    showMessage("#myApplicationsMessage", [submittedResult, draftResult].filter((result) => result.status === "rejected").map((result) => result.reason.message).join(" "));
+  }
+}
+
+function renderMyApplications() {
+  const list = $("#myApplicationsList");
+  const entries = [
+    ...state.applicationDrafts.map((item) => ({ ...item, draft: true, date: item.updated_at })),
+    ...state.applicantApplications.map((item) => ({ ...item, draft: false, date: item.applied_at }))
+  ].sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+  list.innerHTML = entries.length ? entries.map((item) => {
+    const job = state.jobs.find((entry) => entry.id === item.job_id);
+    return `<article class="my-application-row"><div><h2>${escapeHtml(job?.title || "Job application")}</h2><p>${item.draft ? "Draft" : escapeHtml(formatStatus(item.status || "Submitted"))} · ${escapeHtml(String(item.date || "").slice(0, 10))}</p></div>${item.draft ? `<button class="secondary-action small" type="button" data-resume-draft="${escapeHtml(item.id)}">Continue draft</button>` : ""}</article>`;
+  }).join("") : `<p>No applications yet. Browse jobs to get started.</p>`;
+}
+
+function openApplicationDraft(id) {
+  const draft = state.applicationDrafts.find((item) => item.id === id);
+  if (!draft) return;
+  const job = state.jobs.find((item) => item.id === draft.job_id);
+  if (!job || job.status !== "published") {
+    showMessage("#myApplicationsMessage", "This job is no longer open, so its draft cannot be continued.");
+    return;
+  }
+  state.selectedJobId = job.id;
+  state.jobDetailOpen = true;
+  state.applicationOpen = true;
+  showView("applicant");
+  renderApplicantPortal();
+  const form = $("#applicationForm");
+  for (const name of ["candidate_summary_response", "cover_note", "custom_question_response"]) {
+    if (form.elements[name]) form.elements[name].value = String(draft.answers?.[name] || "");
+  }
+  $("#applicationPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function saveApplicationDraft() {
+  if (!state.applicantSession?.accessToken || !state.applicantProfile) {
+    state.pendingApplicationJobId = state.selectedJobId;
+    showApplicantAccount("signin");
+    return;
+  }
+  const form = $("#applicationForm");
+  const data = Object.fromEntries(new FormData(form));
+  const payload = {
+    applicant_id: state.applicantSession.userId,
+    job_id: state.selectedJobId,
+    answers: Object.fromEntries(["candidate_summary_response", "cover_note", "custom_question_response"].map((key) => [key, String(data[key] || "").trim()]))
+  };
+  try {
+    const response = await fetch(`${env.supabaseUrl}/rest/v1/application_drafts?on_conflict=applicant_id,job_id`, {
+      method: "POST",
+      headers: { ...applicantHeaders(), Prefer: "resolution=merge-duplicates,return=representation" },
+      body: JSON.stringify(payload)
+    });
+    if (!response.ok) throw new Error("Draft could not be saved. Run the application drafts migration in Supabase.");
+    await loadMyApplications();
+    showMessage("#applicationMessage", "Draft saved. Find it under My Applications.");
+  } catch (error) { showMessage("#applicationMessage", error.message); }
+}
+
 async function loadApplicantProfile() {
   if (!state.applicantSession?.accessToken || !state.applicantSession?.userId) return;
   const query = `select=first_name,last_name,full_name,email,phone,geographical_area,resume_path,resume_file_name,resume_mime_type,role&id=eq.${encodeURIComponent(state.applicantSession.userId)}&limit=1`;
@@ -2293,6 +2426,7 @@ async function loadApplicantProfile() {
   if (!profile) throw new Error("Applicant profile was not found.");
   if (profile.role !== "applicant") throw new Error("Use Hiring Team sign in for this account.");
   state.applicantProfile = normalizeApplicantProfile(profile);
+  await loadMyApplications();
   renderApplicantAccount();
   renderApplicantPortal();
 }
@@ -2333,6 +2467,10 @@ async function handleApplicantSignIn(event) {
   const form = event.currentTarget;
   const email = String(form.elements.email.value || "").trim().toLowerCase();
   const password = String(form.elements.password.value || "");
+  if (!form.elements.email.validity.valid || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8 || password.length > 12) {
+    showMessage("#applicantSignInMessage", "Enter a valid email address and an 8–12 character password.");
+    return;
+  }
   const button = form.querySelector("button[type='submit']");
   button.disabled = true;
   try {
@@ -2351,6 +2489,7 @@ async function handleApplicantSignIn(event) {
       userId: result.user?.id || "",
       email: result.user?.email || email
     });
+    state.guestApplicationMode = false;
     await loadApplicantProfile();
     form.reset();
     if (state.pendingApplicationJobId && applicantProfileComplete()) returnToPendingApplication();
@@ -2375,6 +2514,10 @@ async function handleApplicantSignUp(event) {
   const email = String(data.email || "").trim().toLowerCase();
   const firstName = String(data.first_name || "").trim();
   const lastName = String(data.last_name || "").trim();
+  if (!form.elements.email.validity.valid || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || String(data.password || "").length < 8 || String(data.password || "").length > 12) {
+    showMessage("#applicantSignUpMessage", "Enter a valid email address and an 8–12 character password.");
+    return;
+  }
   const button = form.querySelector("button[type='submit']");
   button.disabled = true;
   try {
@@ -2497,7 +2640,10 @@ async function handleApplicantSignOut() {
   }
   saveApplicantSession(null);
   state.applicantProfile = null;
+  state.applicantApplications = [];
+  state.applicationDrafts = [];
   state.pendingApplicationJobId = "";
+  state.guestApplicationMode = false;
   state.applicantAccountMode = "signin";
   renderApplicantAccount();
   renderApplicantPortal();
@@ -2528,8 +2674,23 @@ function setConnection(isLive, label) {
 }
 
 function showView(view, updateHash = true) {
-  const targetView = view === "hr" && !state.session?.accessToken ? "login" : view;
+  let targetView = view === "hr"
+    ? !state.session?.accessToken ? "login" : state.session.mustChangePassword ? "resetPassword" : "hr"
+    : view;
+  if (["staffLogin", "staffPassword", "staffPrograms", "staffHome"].includes(view)) {
+    const next = staffViewForSession();
+    targetView = view === "staffPrograms" && next === "staffHome" ? "staffPrograms" : next;
+  }
   state.currentView = targetView;
+
+  if (targetView === "resetPassword") {
+    const temporaryPassword = Boolean(state.session?.accessToken && state.session.mustChangePassword);
+    $("#resetPasswordHeading").textContent = temporaryPassword ? "Create your own password" : "Choose a new password";
+    $("#resetPasswordDescription").textContent = temporaryPassword
+      ? "Your temporary password worked. Create a new password before opening the hiring workspace."
+      : "Enter a new password for your Bright Harbor account.";
+    $("#backToLoginFromReset").hidden = temporaryPassword;
+  }
 
   $$(".view").forEach((section) => section.classList.remove("is-active"));
   $(`#${targetView}View`)?.classList.add("is-active");
@@ -2554,6 +2715,9 @@ function renderWorkspaceTabs(activeView = state.currentView) {
       isActive =
         activeView === "onboarding" ||
         (activeView === "hr" && state.hrSection === "onboarding");
+    }
+    if (tabView === "staffLogin") {
+      isActive = ["staffLogin", "staffPassword", "staffPrograms", "staffHome"].includes(activeView);
     }
     tab.classList.toggle("is-active", isActive);
   });
@@ -2669,6 +2833,7 @@ function renderApplicantPortal() {
   }
 
   renderJobBoardHero();
+  BHCPageBuilderApp.renderPublic();
   renderDepartmentCards();
   $("#jobBoardCount").textContent = `${jobs.length} ${jobs.length === 1 ? "job" : "jobs"}`;
 
@@ -2698,12 +2863,17 @@ function prefillApplicationFromProfile() {
   form.elements.resume_url.value = profile?.resume_path && !$("#resumeApplicationField").hidden
     ? `${applicantResumeBucket}/${profile.resume_path}`
     : "";
-  form.elements.full_name.readOnly = true;
-  form.elements.email.readOnly = true;
-  form.elements.phone.readOnly = true;
+  form.elements.full_name.readOnly = !state.guestApplicationMode;
+  form.elements.email.readOnly = !state.guestApplicationMode;
+  form.elements.phone.readOnly = !state.guestApplicationMode;
+  form.elements.geographical_area.readOnly = !state.guestApplicationMode;
+  $("#guestApplicationResume").hidden = !state.guestApplicationMode;
+  $("#updateApplicationResume").hidden = state.guestApplicationMode;
+  $("#saveApplicationDraft").hidden = state.guestApplicationMode;
+  $("#resumeApplicationField > span").textContent = state.guestApplicationMode ? "Upload your resume" : "Resume from your profile";
   $("#applicationResumeName").textContent = profile?.resume_path
     ? profile.resume_file_name || "Uploaded resume"
-    : "No resume uploaded yet. Add one to your profile before applying to a job that requires it.";
+    : state.guestApplicationMode ? "PNG, JPEG, DOC, DOCX, or PDF; up to 10 MB." : "No resume uploaded yet. Add one to your profile before applying to a job that requires it.";
 }
 
 function renderJobCard(job) {
@@ -2863,6 +3033,7 @@ function renderHrWorkspace() {
   renderEmployeeOnboarding();
   renderHrOnboarding();
   renderBoardSettingsForm();
+  BHCPageBuilderApp.renderEditor();
   renderDepartmentSettings();
   renderPipelineSettingsForm();
   renderWorkflowSettings();
@@ -3155,10 +3326,13 @@ function syncRoleControls() {
     control.disabled = !canSendCandidateEmail;
   });
   $("#adminPanel").hidden = state.role !== "admin";
+  $("#pageBuilderPanel").hidden = !BHCPageBuilderApp.canEdit();
 }
 
 function signOutHrUser() {
   saveSession(null);
+  state.superAdminVerifiedFor = "";
+  state.boardLayoutPreview = false;
   state.hrSection = "home";
   $("#profileDropdown").hidden = true;
   $("#profileMenuButton").setAttribute("aria-expanded", "false");
@@ -3811,7 +3985,7 @@ function renderCandidateProfile() {
 
 function renderCandidateOverview(application, job) {
   const resumePath = String(application.resume_url || "");
-  const resumeMarkup = resumePath.startsWith(`${applicantResumeBucket}/`)
+  const resumeMarkup = [applicantResumeBucket, "guest-application-resumes"].some((bucket) => resumePath.startsWith(`${bucket}/`))
     ? `<button class="text-link" type="button" data-download-resume="${escapeAttribute(resumePath)}">Download resume</button>`
     : /^https:\/\//i.test(resumePath)
       ? `<a class="text-link" href="${escapeAttribute(resumePath)}" target="_blank" rel="noopener noreferrer">Open resume</a>`
@@ -3852,11 +4026,12 @@ function renderCandidateOverview(application, job) {
 }
 
 async function downloadApplicantResumeForHr(application) {
-  const prefix = `${applicantResumeBucket}/`;
   const resumeUrl = String(application?.resume_url || "");
-  if (!state.session?.accessToken || !resumeUrl.startsWith(prefix)) return;
+  const bucket = [applicantResumeBucket, "guest-application-resumes"].find((name) => resumeUrl.startsWith(`${name}/`));
+  if (!state.session?.accessToken || !bucket) return;
+  const prefix = `${bucket}/`;
   const path = resumeUrl.slice(prefix.length);
-  const response = await fetch(storageObjectUrl(applicantResumeBucket, path), {
+  const response = await fetch(storageObjectUrl(bucket, path), {
     headers: {
       apikey: env.supabaseAnonKey,
       Authorization: `Bearer ${state.session.accessToken}`
@@ -5931,6 +6106,7 @@ async function resendCommunication(id) {
 }
 
 function bindEvents() {
+  BHCPageBuilderApp.setup();
   $$(".tab").forEach((button) => {
     button.addEventListener("click", () => {
       if (button.dataset.view === "hr" && state.session?.accessToken) {
@@ -5959,6 +6135,27 @@ function bindEvents() {
 
   $("#applicantAccountButton").addEventListener("click", () => showApplicantAccount());
   $("#jobBoardAccountButton").addEventListener("click", () => showApplicantAccount());
+  $("#continueAsGuest").addEventListener("click", () => {
+    state.selectedJobId = state.pendingApplicationJobId;
+    state.pendingApplicationJobId = "";
+    state.guestApplicationMode = true;
+    state.jobDetailOpen = true;
+    state.applicationOpen = true;
+    showView("applicant");
+    renderApplicantPortal();
+    $("#applicationPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  $("#myApplicationsButton").addEventListener("click", async () => {
+    if (!state.applicantSession?.accessToken) return showApplicantAccount("signin");
+    await loadMyApplications();
+    showView("myApplications");
+  });
+  $("#backToJobsFromApplications").addEventListener("click", () => showView("applicant"));
+  $("#myApplicationsList").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-resume-draft]");
+    if (button) openApplicationDraft(button.dataset.resumeDraft);
+  });
+  $("#saveApplicationDraft").addEventListener("click", saveApplicationDraft);
   $("#updateApplicationResume").addEventListener("click", () => {
     state.pendingApplicationJobId = state.selectedJobId;
     showApplicantAccount();
@@ -6304,12 +6501,12 @@ function bindEvents() {
   $("#deleteWorkflowButton").addEventListener("click", deleteSelectedWorkflow);
   $("#profileForm").addEventListener("submit", handleProfileSubmit);
   $("#showApplicationButton").addEventListener("click", () => {
-    if (!state.applicantSession?.accessToken || !state.applicantProfile) {
+    if (!state.guestApplicationMode && (!state.applicantSession?.accessToken || !state.applicantProfile)) {
       state.pendingApplicationJobId = state.selectedJobId;
       showApplicantAccount("signin");
       return;
     }
-    if (!applicantProfileComplete()) {
+    if (!state.guestApplicationMode && !applicantProfileComplete()) {
       state.pendingApplicationJobId = state.selectedJobId;
       showApplicantAccount();
       showMessage("#applicantProfileMessage", "Complete your profile before applying.");
@@ -6317,7 +6514,7 @@ function bindEvents() {
     }
     const job = state.jobs.find((item) => item.id === state.selectedJobId);
     const resumeRequirement = requirementForJob(job, "resume_requirement", "require_resume", "mandatory");
-    if (isMandatoryRequirement(resumeRequirement) && !state.applicantProfile.resume_path) {
+    if (!state.guestApplicationMode && isMandatoryRequirement(resumeRequirement) && !state.applicantProfile.resume_path) {
       state.pendingApplicationJobId = state.selectedJobId;
       showApplicantAccount();
       showMessage("#applicantProfileMessage", "Upload your resume before applying to this job.");
@@ -6334,7 +6531,31 @@ function bindEvents() {
   });
   $("#onboardingUploadForm").addEventListener("submit", handleOnboardingUploadSubmit);
   $("#authForm").addEventListener("submit", handleAuthSubmit);
+  $("#staffLoginForm").addEventListener("submit", handleStaffLogin);
+  $("#staffPasswordForm").addEventListener("submit", handleStaffPassword);
+  $("#staffProgramsForm").addEventListener("submit", handleStaffPrograms);
+  $("#staffProgramGroups").addEventListener("change", (event) => {
+    const key = event.target.dataset.staffProgramChoice;
+    const programs = state.staffChoiceMap?.get(key);
+    if (!programs) return;
+    const openGroups = $$("#staffProgramGroups details").map((details) => details.open);
+    const selected = new Set(state.staffSelectedPrograms);
+    for (const program of programs) {
+      if (event.target.checked) selected.add(program);
+      else selected.delete(program);
+    }
+    state.staffSelectedPrograms = [...selected];
+    renderStaffPrograms();
+    $$("#staffProgramGroups details").forEach((details, index) => { details.open = openGroups[index]; });
+  });
+  $("#staffProgramsForm select[name='primary_program']").addEventListener("change", (event) => {
+    state.staffPrimaryProgram = event.target.value;
+  });
+  $("#staffEditPrograms").addEventListener("click", () => showView("staffPrograms"));
+  $("#staffSignOut").addEventListener("click", handleStaffSignOut);
   $("#resetPasswordButton").addEventListener("click", handlePasswordResetClick);
+  $("#changePasswordForm").addEventListener("submit", handleChangePassword);
+  $("#backToLoginFromReset").addEventListener("click", () => showView("login"));
   $("#requestAccountForm").addEventListener("submit", handleAccountRequestSubmit);
   $("#showRequestAccount").addEventListener("click", () => {
     const requestPanel = $("#requestAccountPanel");
@@ -6649,6 +6870,7 @@ function refreshDepartmentDependentViews() {
   saveLocalDepartments(state.departments);
   populateFilters();
   renderApplicantPortal();
+  renderMyApplications();
   renderHrWorkspace();
 }
 
@@ -7096,7 +7318,7 @@ async function handlePasswordResetClick() {
   showMessage("#authMessage", "Sending password reset email...");
 
   try {
-    const redirectTo = `${location.origin}${location.pathname}#login`;
+    const redirectTo = `${location.origin}${location.pathname}?auth=recovery`;
     const response = await fetchWithTimeout(
       `${env.supabaseUrl}/auth/v1/recover?redirect_to=${encodeURIComponent(redirectTo)}`,
       {
@@ -7118,6 +7340,47 @@ async function handlePasswordResetClick() {
   } finally {
     setAuthLoading(false);
   }
+}
+
+async function handleChangePassword(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const password = String(form.elements.password.value || "");
+  const confirmation = String(form.elements.confirm_password.value || "");
+  if (password.length < 8 || password !== confirmation) {
+    showMessage("#changePasswordMessage", "Use at least 8 characters and make sure the passwords match.");
+    return;
+  }
+  const temporaryPassword = Boolean(state.session?.accessToken && state.session.mustChangePassword);
+  const accessToken = temporaryPassword ? state.session.accessToken : state.recoverySession?.accessToken;
+  if (!accessToken) {
+    showMessage("#changePasswordMessage", "This reset link is invalid or expired. Request a new email from the sign-in page.");
+    return;
+  }
+  const button = form.querySelector("button[type='submit']");
+  button.disabled = true;
+  try {
+    const response = await fetchWithTimeout(`${env.supabaseUrl}/auth/v1/user`, {
+      method: "PUT",
+      headers: { apikey: env.supabaseAnonKey, Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify(temporaryPassword ? { password, data: { must_change_password: false } } : { password })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.msg || result.message || "Password could not be updated. Request a new reset link.");
+    form.reset();
+    if (temporaryPassword) {
+      saveSession({ ...state.session, mustChangePassword: false });
+      showView("hr");
+      refreshHrDataAfterSignIn();
+    } else {
+      state.recoverySession = null;
+      sessionStorage.removeItem("bhc-recovery-session");
+      showView("login");
+      showMessage("#authMessage", "Password updated. Sign in with your new password.");
+    }
+  } catch (error) {
+    showMessage("#changePasswordMessage", error.message || "Password could not be updated.");
+  } finally { button.disabled = false; }
 }
 
 async function handleAuthSubmit(event) {
@@ -7170,7 +7433,8 @@ async function handleAuthSubmit(event) {
       refreshToken: responseBody.refresh_token,
       userId: responseBody.user?.id || "",
       email: responseBody.user?.email || username,
-      expiresAt: responseBody.expires_at || ""
+      expiresAt: responseBody.expires_at || "",
+      mustChangePassword: responseBody.user?.user_metadata?.must_change_password === true
     });
     saveApplicantSession(null);
     state.applicantProfile = null;
@@ -7182,7 +7446,7 @@ async function handleAuthSubmit(event) {
     renderAuthPanel();
     renderHrWorkspace();
     showView("hr");
-    refreshHrDataAfterSignIn();
+    if (!state.session.mustChangePassword) refreshHrDataAfterSignIn();
   } catch (error) {
     const message =
       error?.name === "AbortError"
@@ -7234,6 +7498,7 @@ async function handleApplicationSubmit(event) {
   event.preventDefault();
   const selectedJob = state.jobs.find((job) => job.id === state.selectedJobId);
   if (!selectedJob) return;
+  if (state.guestApplicationMode) return handleGuestApplicationSubmit(event, selectedJob);
   if (!state.applicantSession?.accessToken || !state.applicantProfile) {
     state.pendingApplicationJobId = selectedJob.id;
     showApplicantAccount("signin");
@@ -7313,6 +7578,15 @@ async function handleApplicationSubmit(event) {
     const [created] = result;
     if (created?.id) application.id = created.id;
     state.applications.unshift(application);
+    state.applicantApplications.unshift({ id: application.id, job_id: application.job_id, status: "new", applied_at: new Date().toISOString() });
+    renderMyApplications();
+    const existingDraft = state.applicationDrafts.find((draft) => draft.job_id === application.job_id);
+    if (existingDraft) {
+      await fetch(`${env.supabaseUrl}/rest/v1/application_drafts?id=eq.${encodeURIComponent(existingDraft.id)}`, {
+        method: "DELETE", headers: applicantHeaders("")
+      }).catch(() => null);
+      state.applicationDrafts = state.applicationDrafts.filter((draft) => draft.id !== existingDraft.id);
+    }
     event.currentTarget.reset();
     showMessage("#applicationMessage", "Application submitted.");
     await recordActivityEvent("candidate_applied", application, {
@@ -7328,6 +7602,60 @@ async function handleApplicationSubmit(event) {
   } finally {
     submitButton.disabled = false;
   }
+}
+
+async function handleGuestApplicationSubmit(event, selectedJob) {
+  const form = event.currentTarget;
+  const data = Object.fromEntries(new FormData(form));
+  const email = String(data.email || "").trim().toLowerCase();
+  if (!form.elements.email.validity.valid || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    showMessage("#applicationMessage", "Enter a valid email address.");
+    return;
+  }
+  const resumeRequirement = requirementForJob(selectedJob, "resume_requirement", "require_resume", "mandatory");
+  const file = form.elements.guest_resume.files?.[0];
+  if (isMandatoryRequirement(resumeRequirement) && !file) {
+    showMessage("#applicationMessage", "Upload your resume to apply for this job.");
+    return;
+  }
+  const button = form.querySelector("button[type='submit']");
+  button.disabled = true;
+  try {
+    let resumeUrl = null;
+    if (file) {
+      const extension = file.name.split(".").pop().toLowerCase();
+      if (!applicantResumeTypes[extension] || !file.size || file.size > 10 * 1024 * 1024 || (file.type && file.type !== applicantResumeTypes[extension] && file.type !== "application/octet-stream")) {
+        throw new Error("Choose a PNG, JPEG, DOC, DOCX, or PDF resume under 10 MB.");
+      }
+      const path = `guest/${crypto.randomUUID()}.${extension}`;
+      const upload = await fetch(`${env.supabaseUrl}/storage/v1/object/guest-application-resumes/${path}`, {
+        method: "POST",
+        headers: { apikey: env.supabaseAnonKey, Authorization: `Bearer ${env.supabaseAnonKey}`, "Content-Type": file.type },
+        body: file
+      });
+      if (!upload.ok) throw new Error("Resume upload failed. Please try again.");
+      resumeUrl = `guest-application-resumes/${path}`;
+    }
+    const payload = {
+      job_id: selectedJob.id, applicant_id: null, full_name: String(data.full_name || "").trim(),
+      email, phone: String(data.phone || "").trim(), geographical_area: String(data.geographical_area || "").trim(),
+      resume_url: resumeUrl, resume_file_name: file?.name || null,
+      cover_note: String(data.cover_note || "").trim(), status: "new", source: "Career site guest",
+      application_answers: {
+        ...(data.candidate_summary_response ? { "Candidate summary": String(data.candidate_summary_response).trim() } : {}),
+        ...(selectedJob.application_question && data.custom_question_response ? { [selectedJob.application_question]: String(data.custom_question_response).trim() } : {})
+      }
+    };
+    const response = await fetch(`${env.supabaseUrl}/rest/v1/applications`, {
+      method: "POST", headers: { apikey: env.supabaseAnonKey, Authorization: `Bearer ${env.supabaseAnonKey}`, "Content-Type": "application/json", Prefer: "return=minimal" },
+      body: JSON.stringify(payload)
+    });
+    if (!response.ok) throw new Error("Application could not be submitted. Please try again.");
+    form.reset();
+    state.guestApplicationMode = false;
+    showMessage("#applicationMessage", "Application submitted. Create an account to save future applications.");
+  } catch (error) { showMessage("#applicationMessage", error.message); }
+  finally { button.disabled = false; }
 }
 
 async function handleJobSubmit(event) {
@@ -7475,9 +7803,249 @@ async function handleJobSubmit(event) {
   }
 }
 
+function staffViewForSession() {
+  if (!state.staffSession?.accessToken) return "staffLogin";
+  const metadata = state.staffSession.metadata || {};
+  if (metadata.setup_required && !metadata.setup_password_changed_at && !metadata.signup_password_set_at && !state.staffSession.appMetadata?.staffing_setup_password_changed_at) return "staffPassword";
+  if (metadata.setup_required && !metadata.setup_completed_at) return "staffPrograms";
+  return "staffHome";
+}
+
+function saveStaffAuthResult(result) {
+  const user = result.user || {};
+  saveStaffSession({
+    accessToken: result.access_token || state.staffSession?.accessToken || "",
+    refreshToken: result.refresh_token || state.staffSession?.refreshToken || "",
+    userId: user.id || state.staffSession?.userId || "",
+    email: user.email || state.staffSession?.email || "",
+    metadata: user.user_metadata || state.staffSession?.metadata || {},
+    appMetadata: user.app_metadata || state.staffSession?.appMetadata || {}
+  });
+}
+
+async function staffRequest(path, options = {}, allowRefresh = true) {
+  const session = state.staffSession;
+  const headers = {
+    apikey: env.staffingSupabaseAnonKey,
+    Authorization: `Bearer ${session?.accessToken || env.staffingSupabaseAnonKey}`,
+    ...(options.body ? { "Content-Type": "application/json" } : {}),
+    ...(options.headers || {})
+  };
+  let response = await fetch(`${env.staffingSupabaseUrl}${path}`, { ...options, headers });
+  if (response.status === 401 && allowRefresh && session?.refreshToken) {
+    const refresh = await fetch(`${env.staffingSupabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+      method: "POST",
+      headers: { apikey: env.staffingSupabaseAnonKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: session.refreshToken })
+    });
+    if (refresh.ok) {
+      saveStaffAuthResult(await refresh.json());
+      response = await staffRequest(path, options, false);
+    }
+  }
+  return response;
+}
+
+async function refreshStaffUser() {
+  if (!hasStaffingAuth || !state.staffSession?.accessToken) return;
+  try {
+    const response = await staffRequest("/auth/v1/user");
+    if (!response.ok) { saveStaffSession(null); return; }
+    saveStaffAuthResult({ user: await response.json() });
+    if (staffViewForSession() !== "staffPassword") await loadStaffProfile();
+  } catch (error) {
+    return;
+  }
+}
+
+const staffDivisions = Array.isArray(window.BHC_STAFF_PROGRAMS) ? window.BHC_STAFF_PROGRAMS : [];
+const knownStaffPrograms = new Set(staffDivisions.flatMap((division) => division.choices.flatMap((choice) => choice.programNames)));
+
+function staffProgramLabel(program) {
+  for (const division of staffDivisions) {
+    for (const choice of division.choices) {
+      if (choice.programNames[0] === program) return choice.label;
+      for (const child of choice.children || []) if (child.programNames[0] === program) return child.label;
+    }
+  }
+  return program;
+}
+
+function renderStaffPrograms() {
+  const map = new Map();
+  const selected = new Set(state.staffSelectedPrograms);
+  $("#staffProgramGroups").innerHTML = staffDivisions.map((division, divisionIndex) => `
+    <details>
+      <summary>${escapeHtml(division.name)}</summary>
+      <div class="staff-program-options">
+        ${division.choices.map((choice, choiceIndex) => {
+          const key = `${divisionIndex}-${choiceIndex}`;
+          map.set(key, choice.programNames);
+          const parent = `<label><input type="checkbox" data-staff-program-choice="${key}" ${choice.programNames.every((program) => selected.has(program)) ? "checked" : ""}><span>${escapeHtml(choice.label)}</span></label>`;
+          const children = (choice.children || []).map((child, childIndex) => {
+            const childKey = `${key}-${childIndex}`;
+            map.set(childKey, child.programNames);
+            return `<label class="is-child"><input type="checkbox" data-staff-program-choice="${childKey}" ${child.programNames.every((program) => selected.has(program)) ? "checked" : ""}><span>${escapeHtml(child.label)}</span></label>`;
+          }).join("");
+          return parent + children;
+        }).join("")}
+      </div>
+    </details>
+  `).join("");
+  state.staffChoiceMap = map;
+  const primarySelect = $("#staffProgramsForm select[name='primary_program']");
+  if (!selected.has(state.staffPrimaryProgram)) state.staffPrimaryProgram = "";
+  primarySelect.innerHTML = `<option value="">Select your primary program</option>` +
+    [...selected].sort((a, b) => staffProgramLabel(a).localeCompare(staffProgramLabel(b)))
+      .map((program) => `<option value="${escapeAttribute(program)}">${escapeHtml(staffProgramLabel(program))}</option>`).join("");
+  primarySelect.value = state.staffPrimaryProgram;
+}
+
+async function loadStaffProfile() {
+  const id = state.staffSession?.userId;
+  if (!id) return;
+  const userResponse = await staffRequest(`/rest/v1/users?select=role,full_name&id=eq.${encodeURIComponent(id)}`);
+  if (!userResponse.ok) throw new Error("Staff profile could not be loaded.");
+  const [user] = await userResponse.json();
+  state.staffRole = user?.role || "employee";
+  const name = user?.full_name || state.staffSession.metadata?.full_name || "";
+  $("#staffProgramsForm input[name='full_name']").value = name;
+  if (state.staffRole === "employee") {
+    const profileResponse = await staffRequest(`/rest/v1/worker_profiles?select=program_name,program_names&user_id=eq.${encodeURIComponent(id)}`);
+    if (!profileResponse.ok) throw new Error("Programs could not be loaded.");
+    const [profile] = await profileResponse.json();
+    state.staffSelectedPrograms = (profile?.program_names || []).filter((program) => knownStaffPrograms.has(program));
+    state.staffPrimaryProgram = state.staffSelectedPrograms.includes(profile?.program_name) ? profile.program_name : "";
+  } else {
+    state.staffSelectedPrograms = (state.staffSession.metadata?.program_names || []).filter((program) => knownStaffPrograms.has(program));
+    state.staffPrimaryProgram = "";
+  }
+  renderStaffPrograms();
+  renderStaffHome();
+}
+
+function renderStaffHome() {
+  $("#staffHomeEmail").textContent = state.staffSession?.email || "";
+  $("#staffHomePrograms").textContent = state.staffSelectedPrograms.length
+    ? `Programs: ${state.staffSelectedPrograms.map(staffProgramLabel).join(", ")}${state.staffPrimaryProgram ? ` · Primary: ${staffProgramLabel(state.staffPrimaryProgram)}` : ""}`
+    : "No programs selected yet.";
+  $("#staffEditPrograms").hidden = state.staffRole !== "employee";
+}
+
+async function handleStaffLogin(event) {
+  event.preventDefault();
+  if (!hasStaffingAuth) { showMessage("#staffLoginMessage", "Staff sign in is not configured yet."); return; }
+  const form = event.currentTarget;
+  const email = String(form.elements.email.value || "").trim().toLowerCase();
+  const password = String(form.elements.password.value || "");
+  const button = form.querySelector("button[type='submit']");
+  button.disabled = true;
+  try {
+    const response = await fetch(`${env.staffingSupabaseUrl}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: { apikey: env.staffingSupabaseAnonKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.msg || result.message || "Sign in failed. Check your email and password.");
+    saveStaffAuthResult(result);
+    form.reset();
+    if (staffViewForSession() !== "staffPassword") await loadStaffProfile();
+    showView("staffLogin");
+  } catch (error) {
+    showMessage("#staffLoginMessage", error.message || "Sign in failed.");
+  } finally { button.disabled = false; }
+}
+
+async function handleStaffPassword(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const password = String(form.elements.password.value || "");
+  const confirmation = String(form.elements.confirm_password.value || "");
+  if (password !== confirmation || password === "Bright123!" || password.length < 8 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
+    showMessage("#staffPasswordMessage", "Use a new password with at least 8 characters, including uppercase, lowercase, a number, and a symbol. Both entries must match.");
+    return;
+  }
+  const button = form.querySelector("button[type='submit']");
+  button.disabled = true;
+  try {
+    const response = await staffRequest("/auth/v1/user", {
+      method: "PUT",
+      body: JSON.stringify({ password, data: { setup_password_changed_at: new Date().toISOString() } })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.msg || result.message || "Password could not be changed.");
+    saveStaffAuthResult({ user: result });
+    form.reset();
+    await loadStaffProfile();
+    showView("staffPrograms");
+  } catch (error) {
+    showMessage("#staffPasswordMessage", error.message || "Password could not be changed.");
+  } finally { button.disabled = false; }
+}
+
+async function handleStaffPrograms(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const name = String(form.elements.full_name.value || "").trim();
+  const primary = String(form.elements.primary_program.value || "");
+  const selected = state.staffSelectedPrograms;
+  if (name.length < 2 || !selected.length || !selected.includes(primary)) {
+    showMessage("#staffProgramsMessage", "Enter your full name, select your programs, and choose one of them as your primary program.");
+    return;
+  }
+  if (state.staffRole !== "employee") {
+    showMessage("#staffProgramsMessage", "Use your Staffing account to update reviewer programs.");
+    return;
+  }
+  const button = form.querySelector("button[type='submit']");
+  button.disabled = true;
+  try {
+    const id = encodeURIComponent(state.staffSession.userId);
+    const profileResponse = await staffRequest(`/rest/v1/worker_profiles?user_id=eq.${id}`, {
+      method: "PATCH",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ program_name: primary, program_names: selected })
+    });
+    const savedProfiles = await profileResponse.json().catch(() => []);
+    if (!profileResponse.ok || !Array.isArray(savedProfiles) || savedProfiles.length !== 1) throw new Error("Programs could not be saved.");
+    const userResponse = await staffRequest(`/rest/v1/users?id=eq.${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ full_name: name })
+    });
+    if (!userResponse.ok) throw new Error("Your name could not be saved.");
+    const metadata = state.staffSession.metadata || {};
+    const authResponse = await staffRequest("/auth/v1/user", {
+      method: "PUT",
+      body: JSON.stringify({ data: {
+        full_name: name,
+        program_name: primary,
+        program_names: selected,
+        setup_completed_at: metadata.setup_completed_at || new Date().toISOString()
+      } })
+    });
+    const updatedUser = await authResponse.json().catch(() => ({}));
+    if (!authResponse.ok) throw new Error(updatedUser.msg || updatedUser.message || "Account setup could not be completed.");
+    saveStaffAuthResult({ user: updatedUser });
+    state.staffPrimaryProgram = primary;
+    renderStaffHome();
+    showView("staffHome");
+  } catch (error) {
+    showMessage("#staffProgramsMessage", error.message || "Programs could not be saved.");
+  } finally { button.disabled = false; }
+}
+
+function handleStaffSignOut() {
+  if (state.staffSession?.accessToken) staffRequest("/auth/v1/logout", { method: "POST" }).catch(() => {});
+  saveStaffSession(null);
+  state.staffSelectedPrograms = [];
+  state.staffPrimaryProgram = "";
+  showView("staffLogin");
+}
+
 function activateHashView() {
   const hash = location.hash.replace("#", "");
-  if (["landing", "applicant", "account", "onboarding", "login", "hr"].includes(hash)) {
+  if (["landing", "applicant", "account", "myApplications", "onboarding", "login", "resetPassword", "hr", "staffLogin", "staffPassword", "staffPrograms", "staffHome"].includes(hash)) {
     showView(hash, false);
     return;
   }
@@ -7489,13 +8057,22 @@ async function init() {
   bindEvents();
   renderHrWorkspace();
   await refreshCurrentUser();
+  await refreshStaffUser();
+  if (state.session?.mustChangePassword) {
+    showView("resetPassword");
+    return;
+  }
   await refreshApplicantUser();
   renderApplicantAccount();
   await loadSupabaseData();
   populateFilters();
   renderApplicantPortal();
+  renderMyApplications();
   renderHrWorkspace();
   activateHashView();
+  if (state.currentView === "resetPassword" && !state.recoverySession?.accessToken) {
+    showMessage("#changePasswordMessage", "This reset link is invalid or expired. Request a new email from the sign-in page.");
+  }
 }
 
 init();
