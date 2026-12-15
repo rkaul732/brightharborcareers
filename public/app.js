@@ -3,7 +3,12 @@ const hasSupabase =
   Boolean(env.supabaseUrl && env.supabaseAnonKey) &&
   !env.supabaseUrl.includes("your-project-ref") &&
   !env.supabaseAnonKey.includes("your-public");
-const hasStaffingAuth = Boolean(env.staffingSupabaseUrl && env.staffingSupabaseAnonKey);
+const STAFF_PORTAL_URL = "https://brightharborstaffportal.netlify.app/";
+const STAFFING_AUTH_URL = "https://oujsnvrmvxnwlbnusbfp.supabase.co";
+const STAFFING_PUBLIC_KEY = "sb_publishable_JRD9jTKQzMTFutVzLpsraQ_aC3Gw-Pe";
+env.staffingSupabaseUrl = STAFFING_AUTH_URL;
+env.staffingSupabaseAnonKey = STAFFING_PUBLIC_KEY;
+const hasStaffingAuth = true;
 
 const roleProfiles = {
   recruiter: {
@@ -707,6 +712,7 @@ const state = {
   staffRole: "employee",
   staffSelectedPrograms: [],
   staffPrimaryProgram: "",
+  staffPurpose: "",
   recoverySession: readInitialRecoverySession(),
   applicantProfile: null,
   applicantApplications: [],
@@ -2337,6 +2343,99 @@ function showApplicantAccount(mode = "signin") {
   $(state.applicantSession?.accessToken ? "#applicantProfileForm input[name='first_name']" : "#applicantSignInForm input[name='email']")?.focus();
 }
 
+function showApplicantChoice() {
+  const overlay = $("#applicantTypeOverlay");
+  overlay.hidden = false;
+  $("#chooseInternalApplicant").focus();
+}
+
+function closeApplicantChoice() {
+  $("#applicantTypeOverlay").hidden = true;
+}
+
+async function exchangeStaffCareersSession(purpose, accessToken) {
+  const response = await fetchWithTimeout("/.netlify/functions/staff-careers-session", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ purpose })
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || "Shared sign-in could not be completed.");
+  return result;
+}
+
+async function staffPasswordResetRequired(accessToken) {
+  const response = await fetchWithTimeout(`${STAFFING_AUTH_URL}/rest/v1/rpc/staff_portal_password_reset_required`, {
+    method: "POST",
+    headers: {
+      apikey: STAFFING_PUBLIC_KEY,
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json"
+    },
+    body: "{}"
+  });
+  if (!response.ok) throw new Error("Your staff account could not be verified. Please try again.");
+  return await response.json() === true;
+}
+
+function staffPortalResetMessage() {
+  return `Your temporary password must be changed in the Bright Harbor Staff Portal: ${STAFF_PORTAL_URL}`;
+}
+
+async function finishInternalApplicantSignIn() {
+  const result = await exchangeStaffCareersSession("applicant", state.staffSession.accessToken);
+  saveSession(null);
+  renderAuthPanel();
+  saveApplicantSession({
+    accessToken: result.access_token,
+    refreshToken: result.refresh_token || "",
+    userId: result.user?.id || "",
+    email: result.user?.email || ""
+  });
+  state.guestApplicationMode = false;
+  await loadApplicantProfile();
+  state.staffPurpose = "";
+  if (state.pendingApplicationJobId && applicantProfileComplete()) returnToPendingApplication();
+  else showView("account");
+}
+
+async function handleInternalApplicantSignIn(event) {
+  event.preventDefault();
+  if (!hasStaffingAuth) {
+    showMessage("#internalApplicantMessage", "Staff sign-in is not configured yet.");
+    return;
+  }
+  const form = event.currentTarget;
+  const button = form.querySelector("button[type='submit']");
+  button.disabled = true;
+  try {
+    const email = String(form.elements.email.value || "").trim().toLowerCase();
+    const password = String(form.elements.password.value || "");
+    const response = await fetch(`${env.staffingSupabaseUrl}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: { apikey: env.staffingSupabaseAnonKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error("Check your Staffing email and password.");
+    if (await staffPasswordResetRequired(result.access_token)) throw new Error(staffPortalResetMessage());
+    saveStaffAuthResult(result);
+    state.staffSession.passwordResetRequired = false;
+    saveStaffSession(state.staffSession);
+    state.staffPurpose = "applicant";
+    form.reset();
+    const next = staffViewForSession();
+    if (next === "staffPassword" || next === "staffPrograms") {
+      await loadStaffProfile().catch(() => {});
+      showView(next);
+      return;
+    }
+    await finishInternalApplicantSignIn();
+  } catch (error) {
+    showMessage("#internalApplicantMessage", error.message || "Staff verification failed.");
+  } finally { button.disabled = false; }
+}
+
 async function loadMyApplications() {
   if (!state.applicantSession?.userId) return;
   const applicantId = encodeURIComponent(state.applicantSession.userId);
@@ -2393,7 +2492,7 @@ function openApplicationDraft(id) {
 async function saveApplicationDraft() {
   if (!state.applicantSession?.accessToken || !state.applicantProfile) {
     state.pendingApplicationJobId = state.selectedJobId;
-    showApplicantAccount("signin");
+    showApplicantChoice();
     return;
   }
   const form = $("#applicationForm");
@@ -2674,6 +2773,7 @@ function setConnection(isLive, label) {
 }
 
 function showView(view, updateHash = true) {
+  $("#applicantTypeOverlay").hidden = true;
   let targetView = view === "hr"
     ? !state.session?.accessToken ? "login" : state.session.mustChangePassword ? "resetPassword" : "hr"
     : view;
@@ -6107,6 +6207,7 @@ async function resendCommunication(id) {
 
 function bindEvents() {
   BHCPageBuilderApp.setup();
+  window.addEventListener("hashchange", activateHashView);
   $$(".tab").forEach((button) => {
     button.addEventListener("click", () => {
       if (button.dataset.view === "hr" && state.session?.accessToken) {
@@ -6133,8 +6234,19 @@ function bindEvents() {
     });
   });
 
-  $("#applicantAccountButton").addEventListener("click", () => showApplicantAccount());
-  $("#jobBoardAccountButton").addEventListener("click", () => showApplicantAccount());
+  $$('[data-applicant-choice]').forEach((button) => button.addEventListener("click", showApplicantChoice));
+  $("#closeApplicantType").addEventListener("click", closeApplicantChoice);
+  $("#applicantTypeOverlay").addEventListener("click", (event) => {
+    if (event.target === event.currentTarget) closeApplicantChoice();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !$("#applicantTypeOverlay").hidden) closeApplicantChoice();
+  });
+  $("#chooseInternalApplicant").addEventListener("click", () => { closeApplicantChoice(); showView("internalApplicant"); });
+  $("#chooseExternalApplicant").addEventListener("click", () => { closeApplicantChoice(); showApplicantAccount("signin"); });
+  $("#internalApplicantForm").addEventListener("submit", handleInternalApplicantSignIn);
+  $("#applicantAccountButton").addEventListener("click", () => state.applicantSession?.accessToken ? showApplicantAccount() : showApplicantChoice());
+  $("#jobBoardAccountButton").addEventListener("click", () => state.applicantSession?.accessToken ? showApplicantAccount() : showApplicantChoice());
   $("#continueAsGuest").addEventListener("click", () => {
     state.selectedJobId = state.pendingApplicationJobId;
     state.pendingApplicationJobId = "";
@@ -6146,7 +6258,7 @@ function bindEvents() {
     $("#applicationPanel").scrollIntoView({ behavior: "smooth", block: "start" });
   });
   $("#myApplicationsButton").addEventListener("click", async () => {
-    if (!state.applicantSession?.accessToken) return showApplicantAccount("signin");
+    if (!state.applicantSession?.accessToken) return showApplicantChoice();
     await loadMyApplications();
     showView("myApplications");
   });
@@ -6503,7 +6615,7 @@ function bindEvents() {
   $("#showApplicationButton").addEventListener("click", () => {
     if (!state.guestApplicationMode && (!state.applicantSession?.accessToken || !state.applicantProfile)) {
       state.pendingApplicationJobId = state.selectedJobId;
-      showApplicantAccount("signin");
+      showApplicantChoice();
       return;
     }
     if (!state.guestApplicationMode && !applicantProfileComplete()) {
@@ -7302,44 +7414,7 @@ async function refreshHrDataAfterSignIn() {
 }
 
 async function handlePasswordResetClick() {
-  const usernameInput = $("#authUsernameField input");
-  const email = String(usernameInput?.value || "").trim().toLowerCase();
-  if (!email) {
-    showMessage("#authMessage", "Enter your username email first, then select Reset my password.");
-    usernameInput?.focus();
-    return;
-  }
-  if (!hasSupabase) {
-    showMessage("#authMessage", "Add Supabase environment values first.");
-    return;
-  }
-
-  setAuthLoading(true, "Sending password reset email...");
-  showMessage("#authMessage", "Sending password reset email...");
-
-  try {
-    const redirectTo = `${location.origin}${location.pathname}?auth=recovery`;
-    const response = await fetchWithTimeout(
-      `${env.supabaseUrl}/auth/v1/recover?redirect_to=${encodeURIComponent(redirectTo)}`,
-      {
-        method: "POST",
-        headers: {
-          apikey: env.supabaseAnonKey,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ email })
-      }
-    );
-    const responseBody = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(responseBody.error_description || responseBody.msg || responseBody.message || "Reset email could not be sent.");
-    }
-    showMessage("#authMessage", "Password reset email sent. Check your inbox.");
-  } catch (error) {
-    showMessage("#authMessage", error.message || "Password reset email could not be sent.");
-  } finally {
-    setAuthLoading(false);
-  }
+  showMessage("#authMessage", `Change or recover your staff password in the Bright Harbor Staff Portal: ${STAFF_PORTAL_URL}`);
 }
 
 async function handleChangePassword(event) {
@@ -7399,33 +7474,15 @@ async function handleAuthSubmit(event) {
   showMessage("#authMessage", "Signing in...");
 
   try {
-    const response = await fetchWithTimeout(`${env.supabaseUrl}/auth/v1/token?grant_type=password`, {
+    const staffResponse = await fetchWithTimeout(`${env.staffingSupabaseUrl}/auth/v1/token?grant_type=password`, {
       method: "POST",
-      headers: {
-        apikey: env.supabaseAnonKey,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        email: username,
-        password
-      })
+      headers: { apikey: env.staffingSupabaseAnonKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: username, password })
     });
-
-    let responseBody = {};
-    try {
-      responseBody = await response.json();
-    } catch (error) {
-      responseBody = {};
-    }
-
-    if (!response.ok) {
-      showMessage(
-        "#authMessage",
-        `Supabase error: ${responseBody.error_description || responseBody.msg || responseBody.message || "invalid username or password"}`
-      );
-      setAuthLoading(false);
-      return;
-    }
+    const staffResult = await staffResponse.json().catch(() => ({}));
+    if (!staffResponse.ok) throw new Error("Check your Bright Harbor Staffing email and password.");
+    if (await staffPasswordResetRequired(staffResult.access_token)) throw new Error(staffPortalResetMessage());
+    const responseBody = await exchangeStaffCareersSession("hiring", staffResult.access_token);
 
     setAuthLoading(true, "Opening Hiring Team home...");
     saveSession({
@@ -7448,10 +7505,9 @@ async function handleAuthSubmit(event) {
     showView("hr");
     if (!state.session.mustChangePassword) refreshHrDataAfterSignIn();
   } catch (error) {
-    const message =
-      error?.name === "AbortError"
-        ? "Sign-in is taking longer than expected. Please try again in a moment."
-        : "Unable to sign in right now. Please check your connection and try again.";
+    const message = error?.name === "AbortError"
+      ? "Sign-in is taking longer than expected. Please try again in a moment."
+      : error.message || "Unable to sign in right now. Please check your connection and try again.";
     showMessage("#authMessage", message);
     setAuthLoading(false);
   }
@@ -7501,7 +7557,7 @@ async function handleApplicationSubmit(event) {
   if (state.guestApplicationMode) return handleGuestApplicationSubmit(event, selectedJob);
   if (!state.applicantSession?.accessToken || !state.applicantProfile) {
     state.pendingApplicationJobId = selectedJob.id;
-    showApplicantAccount("signin");
+    showApplicantChoice();
     return;
   }
   if (!applicantProfileComplete()) {
@@ -7806,7 +7862,7 @@ async function handleJobSubmit(event) {
 function staffViewForSession() {
   if (!state.staffSession?.accessToken) return "staffLogin";
   const metadata = state.staffSession.metadata || {};
-  if (metadata.setup_required && !metadata.setup_password_changed_at && !metadata.signup_password_set_at && !state.staffSession.appMetadata?.staffing_setup_password_changed_at) return "staffPassword";
+  if (state.staffSession.passwordResetRequired) return "staffPassword";
   if (metadata.setup_required && !metadata.setup_completed_at) return "staffPrograms";
   return "staffHome";
 }
@@ -7819,7 +7875,8 @@ function saveStaffAuthResult(result) {
     userId: user.id || state.staffSession?.userId || "",
     email: user.email || state.staffSession?.email || "",
     metadata: user.user_metadata || state.staffSession?.metadata || {},
-    appMetadata: user.app_metadata || state.staffSession?.appMetadata || {}
+    appMetadata: user.app_metadata || state.staffSession?.appMetadata || {},
+    passwordResetRequired: state.staffSession?.passwordResetRequired || false
   });
 }
 
@@ -7852,6 +7909,12 @@ async function refreshStaffUser() {
     const response = await staffRequest("/auth/v1/user");
     if (!response.ok) { saveStaffSession(null); return; }
     saveStaffAuthResult({ user: await response.json() });
+    state.staffSession.passwordResetRequired = await staffPasswordResetRequired(state.staffSession.accessToken);
+    saveStaffSession(state.staffSession);
+    if (state.staffSession.passwordResetRequired) {
+      showView("staffPassword");
+      return;
+    }
     if (staffViewForSession() !== "staffPassword") await loadStaffProfile();
   } catch (error) {
     return;
@@ -7948,7 +8011,16 @@ async function handleStaffLogin(event) {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.msg || result.message || "Sign in failed. Check your email and password.");
+    if (await staffPasswordResetRequired(result.access_token)) {
+      saveStaffAuthResult(result);
+      state.staffSession.passwordResetRequired = true;
+      saveStaffSession(state.staffSession);
+      showView("staffPassword");
+      return;
+    }
     saveStaffAuthResult(result);
+    state.staffSession.passwordResetRequired = false;
+    saveStaffSession(state.staffSession);
     form.reset();
     if (staffViewForSession() !== "staffPassword") await loadStaffProfile();
     showView("staffLogin");
@@ -7959,29 +8031,7 @@ async function handleStaffLogin(event) {
 
 async function handleStaffPassword(event) {
   event.preventDefault();
-  const form = event.currentTarget;
-  const password = String(form.elements.password.value || "");
-  const confirmation = String(form.elements.confirm_password.value || "");
-  if (password !== confirmation || password === "Bright123!" || password.length < 8 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
-    showMessage("#staffPasswordMessage", "Use a new password with at least 8 characters, including uppercase, lowercase, a number, and a symbol. Both entries must match.");
-    return;
-  }
-  const button = form.querySelector("button[type='submit']");
-  button.disabled = true;
-  try {
-    const response = await staffRequest("/auth/v1/user", {
-      method: "PUT",
-      body: JSON.stringify({ password, data: { setup_password_changed_at: new Date().toISOString() } })
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.msg || result.message || "Password could not be changed.");
-    saveStaffAuthResult({ user: result });
-    form.reset();
-    await loadStaffProfile();
-    showView("staffPrograms");
-  } catch (error) {
-    showMessage("#staffPasswordMessage", error.message || "Password could not be changed.");
-  } finally { button.disabled = false; }
+  window.location.assign(STAFF_PORTAL_URL);
 }
 
 async function handleStaffPrograms(event) {
@@ -8029,7 +8079,8 @@ async function handleStaffPrograms(event) {
     saveStaffAuthResult({ user: updatedUser });
     state.staffPrimaryProgram = primary;
     renderStaffHome();
-    showView("staffHome");
+    if (state.staffPurpose === "applicant") await finishInternalApplicantSignIn();
+    else showView("staffHome");
   } catch (error) {
     showMessage("#staffProgramsMessage", error.message || "Programs could not be saved.");
   } finally { button.disabled = false; }
@@ -8040,12 +8091,13 @@ function handleStaffSignOut() {
   saveStaffSession(null);
   state.staffSelectedPrograms = [];
   state.staffPrimaryProgram = "";
+  state.staffPurpose = "";
   showView("staffLogin");
 }
 
 function activateHashView() {
   const hash = location.hash.replace("#", "");
-  if (["landing", "applicant", "account", "myApplications", "onboarding", "login", "resetPassword", "hr", "staffLogin", "staffPassword", "staffPrograms", "staffHome"].includes(hash)) {
+  if (["landing", "applicant", "account", "internalApplicant", "myApplications", "onboarding", "login", "resetPassword", "hr", "staffLogin", "staffPassword", "staffPrograms", "staffHome"].includes(hash)) {
     showView(hash, false);
     return;
   }

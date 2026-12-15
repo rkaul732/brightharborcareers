@@ -144,8 +144,8 @@
               </p>
               <div class="landing-actions">
                 <button class="landing-action-primary" type="button" data-go-view="applicant">Explore open positions</button>
+                <button class="landing-action-secondary" type="button" data-applicant-choice>Applicant sign in</button>
                 <button class="landing-action-secondary" type="button" data-go-view="hr">Hiring team sign in</button>
-                <button class="landing-action-secondary" type="button" data-go-view="staffLogin">Staff sign in</button>
               </div>
             </section>
 
@@ -153,17 +153,17 @@
               <div class="choice-header"><span>Your path forward</span></div>
               <h2>What brings you here?</h2>
               <p class="choice-intro">Choose where you are in the hiring journey.</p>
-              <button class="choice-card" type="button" data-go-view="applicant">
+              <button class="choice-card" type="button" data-applicant-choice>
                 <svg><use href="#icon-search"></use></svg>
                 <span>
-                  <strong>Applicant</strong>
-                  <small>View current openings and submit an application.</small>
+                  <strong>Applicant sign in</strong>
+                  <small>Choose staff or external applicant access.</small>
                 </span>
               </button>
               <button class="choice-card" type="button" data-go-view="hr">
                 <svg><use href="#icon-briefcase"></use></svg>
                 <span>
-                  <strong>Hiring Team</strong>
+                  <strong>Hiring Team sign in</strong>
                   <small>Sign in or request access to hiring operations.</small>
                 </span>
               </button>
@@ -184,6 +184,24 @@
             </section>
           </div>
           <p class="landing-footer">Bright Harbor Healthcare <span>Careers</span></p>
+        </section>
+
+        <section class="view" id="internalApplicantView" aria-labelledby="internalApplicantHeading">
+          <div class="login-layout">
+            <section class="login-panel">
+              <p class="eyebrow">Internal applicant</p>
+              <h1 id="internalApplicantHeading">Verify your staff account</h1>
+              <p>Use your Bright Harbor Staffing email and password. We’ll create your applicant profile if this is your first time here.</p>
+              <form class="auth-panel" id="internalApplicantForm">
+                <label class="field"><span>Work email</span><input name="email" type="email" required autocomplete="username" placeholder="you@brightharbor.org"></label>
+                <label class="field"><span>Password</span><input name="password" type="password" required autocomplete="current-password"></label>
+                <button class="primary-action" type="submit">Verify and continue</button>
+                <p class="form-message" id="internalApplicantMessage" role="status"></p>
+              </form>
+              <p>New staff member? <a href="https://brightharborstaffing.org/auth?mode=sign-up">Create your staff account</a>, then return here to verify it.</p>
+              <button class="text-link" type="button" data-applicant-choice>Choose a different applicant type</button>
+            </section>
+          </div>
         </section>
 
         <section class="view" id="applicantView" aria-labelledby="applicantHeading">
@@ -452,7 +470,8 @@
                 <p class="eyebrow">Account access</p>
                 <h1 id="loginHeading">Welcome back</h1>
                 <p class="landing-copy">
-                  Log in with your approved Bright Harbor account to reach the hiring workspace.
+                  Log in with your Bright Harbor Staff Portal password to reach the hiring workspace.
+                  First time signing in? <a href="https://brightharborstaffportal.netlify.app/">Activate your account in the Staff Portal</a>.
                 </p>
               </div>
 
@@ -555,7 +574,7 @@
             <section class="login-panel">
               <p class="eyebrow">Staff account</p>
               <h1 id="staffLoginHeading">Staff sign in</h1>
-              <p>Use the same Bright Harbor account you use for Staffing.</p>
+              <p>Use your Bright Harbor Staff Portal password. If you still have a temporary password, <a href="https://brightharborstaffportal.netlify.app/">activate your account in the Staff Portal</a> first.</p>
               <form class="auth-panel" id="staffLoginForm">
                 <label class="field"><span>Work email</span><input name="email" type="email" required autocomplete="username" placeholder="you@brightharbor.org"></label>
                 <label class="field"><span>Password</span><input name="password" type="password" required autocomplete="current-password"></label>
@@ -569,13 +588,11 @@
         <section class="view" id="staffPasswordView" aria-labelledby="staffPasswordHeading">
           <div class="login-layout">
             <section class="login-panel">
-              <p class="eyebrow">Staff account · Step 1 of 2</p>
-              <h1 id="staffPasswordHeading">Create your own password</h1>
-              <p>Your temporary password worked. Choose a private password, then select your programs without signing in again.</p>
+              <p class="eyebrow">Staff account</p>
+              <h1 id="staffPasswordHeading">Activate your account in the Staff Portal</h1>
+              <p>Your temporary password must be changed in the Bright Harbor Staff Portal. Return to Careers afterward and sign in with your new password.</p>
               <form class="auth-panel" id="staffPasswordForm">
-                <label class="field"><span>New password</span><input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
-                <label class="field"><span>Confirm new password</span><input name="confirm_password" type="password" required minlength="8" autocomplete="new-password"></label>
-                <button class="primary-action" type="submit">Save password and continue</button>
+                <button class="primary-action" type="submit">Open Bright Harbor Staff Portal</button>
                 <p class="form-message" id="staffPasswordMessage" role="status"></p>
               </form>
             </section>
@@ -1640,6 +1657,19 @@
           </div>
         </section>
       </main>
+
+      <div class="applicant-type-overlay" id="applicantTypeOverlay" hidden>
+        <section class="applicant-type-dialog" role="dialog" aria-modal="true" aria-labelledby="applicantTypeHeading">
+          <button class="applicant-type-close" type="button" id="closeApplicantType" aria-label="Close">×</button>
+          <p class="eyebrow">Applicant sign in</p>
+          <h2 id="applicantTypeHeading">Do you currently work at Bright Harbor?</h2>
+          <p>Choose the account that fits you.</p>
+          <div class="applicant-type-actions">
+            <button class="choice-card" type="button" id="chooseInternalApplicant"><strong>Yes, I’m a staff member</strong><small>Verify your Staffing account or finish creating it.</small></button>
+            <button class="choice-card" type="button" id="chooseExternalApplicant"><strong>No, I’m an external applicant</strong><small>Sign in or create an applicant account.</small></button>
+          </div>
+        </section>
+      </div>
     </div>
   </body>
 </html>

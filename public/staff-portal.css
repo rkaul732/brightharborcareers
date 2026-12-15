@@ -23,3 +23,12 @@
 .staff-program-options label.is-child { padding-left: 1.6rem; }
 .staff-program-options input { accent-color: #346990; margin-top: .2rem; }
 .staff-home-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 1.5rem; }
+
+.applicant-type-overlay:not([hidden]) { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 1rem; background: rgb(28 47 67 / 62%); }
+.applicant-type-dialog { position: relative; width: min(100%, 580px); max-height: 90vh; overflow: auto; padding: clamp(1.5rem, 4vw, 2.5rem); border-radius: 18px; background: #fff; box-shadow: 0 24px 70px rgb(28 47 67 / 24%); }
+.applicant-type-dialog h2 { margin: .5rem 0; color: #1c2f43; font-size: clamp(1.5rem, 3vw, 2rem); }
+.applicant-type-dialog > p:not(.eyebrow) { color: #346990; }
+.applicant-type-actions { display: grid; gap: .8rem; margin-top: 1.5rem; }
+.applicant-type-actions .choice-card { width: 100%; text-align: left; }
+.applicant-type-actions .choice-card strong, .applicant-type-actions .choice-card small { display: block; }
+.applicant-type-close { position: absolute; top: .7rem; right: .9rem; border: 0; background: transparent; color: #1c2f43; font-size: 2rem; cursor: pointer; }

@@ -16,6 +16,7 @@ const requiredFiles = [
   "netlify.toml",
   "netlify/functions/request-account.mjs",
   "netlify/functions/review-account-request.mjs",
+  "netlify/functions/staff-careers-session.mjs",
   "netlify/functions/send-communication.mjs",
   "netlify/functions/run-communication-automations.mjs",
   "netlify/functions/process-communication-queue.mjs",
@@ -121,8 +122,9 @@ const checks = [
   [
     html.includes("resetPasswordButton") &&
       app.includes("handlePasswordResetClick") &&
-      app.includes("/auth/v1/recover?redirect_to="),
-    "Hiring-team password reset"
+      html.includes("https://brightharborstaffportal.netlify.app/") &&
+      app.includes("STAFF_PORTAL_URL"),
+    "Hiring-team password reset in Staff Portal"
   ],
   [
     html.includes("authLoadingPanel") &&

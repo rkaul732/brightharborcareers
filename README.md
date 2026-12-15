@@ -5,6 +5,7 @@ Bright Harbor Careers is a dual-sided applicant tracking system for applicants a
 - Applicants can browse an image-led job board, filter roles, view full job descriptions, and submit applications.
 - Applicants can create accounts, save contact details and a private uploaded resume, then use their profiles when applying.
 - Staff can sign in with their Bright Harbor Staffing credentials, change a temporary password, and select their programs and primary program in a staff-only profile area.
+- Internal applicants verify their Staffing account before their Careers applicant profile is created. Rebecca Kaul, Kim Wolf, and Judy Woodward use Staffing credentials for Hiring Team sign in.
 - Visitors first choose between Applicant and Hiring Team.
 - HR users land on a Home page with their profile, assigned jobs, to-do items, and recent communication activity.
 - Recruiters can create focused jobs with Published, Draft, Internal, or Confidential status, plus salary ranges, sectioned descriptions, SEO keywords, and pipeline tracking.
@@ -191,7 +192,8 @@ You can find these in Supabase under Project Settings, then API:
 
 - `SUPABASE_URL` is the Project URL.
 - `SUPABASE_ANON_KEY` is the public anon key.
-- The `STAFFING_` values come from the Bright Harbor Staffing Supabase project. The staff portal signs in against that project's Auth service so staff use one password on both sites. Staff still sign in separately on each site.
+- Staff sign in through the Bright Harbor Staffing Supabase Auth project across Staffing, the Staff Portal, Awards, and Careers. Temporary passwords are changed at https://brightharborstaffportal.netlify.app/ before Careers grants access. Staff still sign in separately on each site.
+- The `staff-careers-session` Netlify function verifies a Staffing session and issues a Careers session for internal applicants and the three named hiring-team members. It requires `SUPABASE_SERVICE_ROLE_KEY` on the server; never put that key in `public/env.js` or browser code.
 
 Do not use the `service_role` key in this app.
 
