@@ -2256,7 +2256,7 @@ async function refreshCurrentUser() {
     ...state.session,
     userId: user.id || state.session.userId || "",
     email: user.email || state.session.email || "",
-    mustChangePassword: user.user_metadata?.must_change_password === true
+    mustChangePassword: false
   });
   state.profile = normalizeProfile({
     ...state.profile,
